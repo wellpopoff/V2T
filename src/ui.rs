@@ -156,7 +156,7 @@ fn setup_style(ctx: &egui::Context) {
     ctx.set_visuals(visuals);
 
     let mut style = (*ctx.style()).clone();
-    style.spacing.item_spacing = egui::vec2(10.0, 8.0);
+    style.spacing.item_spacing = egui::vec2(10.0, 6.0);
     style.spacing.button_padding = egui::vec2(12.0, 7.0);
     style.spacing.interact_size = egui::vec2(40.0, 32.0);
     style.spacing.scroll = egui::style::ScrollStyle::solid();
@@ -173,7 +173,7 @@ fn card_frame() -> egui::Frame {
         .fill(CARD)
         .stroke(Stroke::new(1.0_f32, BORDER))
         .corner_radius(CornerRadius::same(12))
-        .inner_margin(Margin::same(14))
+        .inner_margin(Margin::same(12))
 }
 
 fn section_title(ui: &mut egui::Ui, title: &str) {
@@ -1045,7 +1045,7 @@ impl V2tApp {
                 });
             });
 
-            ui.add_space(4.0);
+            ui.add_space(2.0);
             ui.label(bold("ФОРМАТЫ", 11.0, MUTED));
             ui.horizontal_wrapped(|ui| {
                 if chip_button(ui, "TXT", self.fmt_txt, !busy).clicked() {
@@ -1062,7 +1062,7 @@ impl V2tApp {
                 }
             });
 
-            ui.add_space(4.0);
+            ui.add_space(2.0);
             ui.label(bold("СОХРАНЯТЬ", 11.0, MUTED));
             ui.horizontal(|ui| {
                 ui.add_enabled_ui(!busy, |ui| {
@@ -1092,9 +1092,9 @@ impl V2tApp {
                 }
             });
 
-            ui.add_space(6.0);
-            ui.separator();
             ui.add_space(4.0);
+            ui.separator();
+            ui.add_space(2.0);
             egui::CollapsingHeader::new(bold("Дополнительные настройки", 13.0, FG))
                 .default_open(false)
                 .show(ui, |ui| {
@@ -1201,7 +1201,7 @@ impl V2tApp {
         card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
             let w = ui.available_width();
-            if accent_button(ui, "Транскрибировать", !self.busy, Some(w), 46.0).clicked() {
+            if accent_button(ui, "Транскрибировать", !self.busy, Some(w), 44.0).clicked() {
                 self.start_work(ctx);
             }
             ui.add_space(2.0);
@@ -1327,7 +1327,6 @@ impl V2tApp {
         } else {
             &mut self.logs
         };
-        let h = (ui.available_height() - 36.0).max(200.0);
         egui::Frame::new()
             .fill(INPUT_BG)
             .stroke(Stroke::new(1.0_f32, BORDER))
@@ -1335,6 +1334,8 @@ impl V2tApp {
             .inner_margin(Margin::same(12))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
+                let h = ui.available_height().max(120.0);
+                ui.set_min_height(h);
                 egui::ScrollArea::vertical()
                     .id_salt(if tab == 0 { "preview_scroll" } else { "log_scroll" })
                     .stick_to_bottom(tab == 1)
@@ -1342,7 +1343,7 @@ impl V2tApp {
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
                         if tab == 0 && text.trim().is_empty() {
-                            ui.add_space((h * 0.28).max(40.0));
+                            ui.add_space((h * 0.28).clamp(30.0, 180.0));
                             ui.vertical_centered(|ui| {
                                 ui.label(
                                     RichText::new("Здесь появится расшифровка")
@@ -1382,8 +1383,6 @@ impl V2tApp {
                         }
                     });
             });
-        ui.add_space(4.0);
-        self.ui_footer(ui);
     }
 
     fn ui_footer(&self, ui: &mut egui::Ui) {
@@ -1479,45 +1478,69 @@ impl eframe::App for V2tApp {
                 egui::Frame::new()
                     .fill(PANEL)
                     .stroke(Stroke::new(1.0_f32, BORDER))
-                    .inner_margin(Margin::symmetric(16, 10)),
+                    .inner_margin(Margin::symmetric(16, 8)),
             )
             .show(ctx, |ui| {
                 self.ui_top(ui);
             });
 
-        egui::SidePanel::left("sidebar")
-            .resizable(false)
-            .exact_width(410.0)
+        egui::TopBottomPanel::bottom("footer_bar")
             .frame(
                 egui::Frame::new()
                     .fill(BG)
-                    .inner_margin(Margin::symmetric(12, 12)),
+                    .inner_margin(Margin::symmetric(16, 3)),
             )
             .show(ctx, |ui| {
-                let scroll_h = (ui.available_height() - 124.0).max(180.0);
-                egui::ScrollArea::vertical()
-                    .max_height(scroll_h)
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        self.ui_file_card(ui, ctx);
-                        ui.add_space(8.0);
-                        self.ui_model_card(ui);
-                        ui.add_space(8.0);
-                        self.ui_settings_card(ui);
+                self.ui_footer(ui);
+            });
+
+        egui::SidePanel::left("sidebar")
+            .resizable(false)
+            .exact_width(410.0)
+            .frame(egui::Frame::new().fill(BG).inner_margin(Margin::ZERO))
+            .show(ctx, |ui| {
+                egui::TopBottomPanel::bottom("side_actions")
+                    .frame(
+                        egui::Frame::new()
+                            .fill(BG)
+                            .inner_margin(Margin::symmetric(12, 6)),
+                    )
+                    .show_inside(ui, |ui| {
+                        self.ui_actions(ui, ctx);
                     });
-                ui.add_space(6.0);
-                self.ui_actions(ui, ctx);
+                egui::CentralPanel::default()
+                    .frame(
+                        egui::Frame::new()
+                            .fill(BG)
+                            .inner_margin(Margin::symmetric(12, 8)),
+                    )
+                    .show_inside(ui, |ui| {
+                        egui::ScrollArea::vertical()
+                            .id_salt("sidebar_scroll")
+                            .scroll_bar_visibility(
+                                egui::scroll_area::ScrollBarVisibility::AlwaysVisible,
+                            )
+                            .auto_shrink([false, false])
+                            .show(ui, |ui| {
+                                self.ui_file_card(ui, ctx);
+                                ui.add_space(6.0);
+                                self.ui_model_card(ui);
+                                ui.add_space(6.0);
+                                self.ui_settings_card(ui);
+                                ui.add_space(2.0);
+                            });
+                    });
             });
 
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::new()
                     .fill(BG)
-                    .inner_margin(Margin::symmetric(12, 12)),
+                    .inner_margin(Margin::symmetric(12, 8)),
             )
             .show(ctx, |ui| {
                 self.ui_status_card(ui);
-                ui.add_space(10.0);
+                ui.add_space(8.0);
                 self.ui_results(ui, ctx);
             });
 
