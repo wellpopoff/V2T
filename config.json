@@ -1,0 +1,23 @@
+{
+  "model": "gigaam-v4",
+  "language": "ru",
+  "task": "transcribe",
+  "vad": true,
+  "vad_threshold": 0.5,
+  "beam_size": 5,
+  "condition_on_previous_text": false,
+  "initial_prompt": "",
+  "use_gpu": true,
+  "flash_attn": false,
+  "threads": 0,
+  "gigaam_chunk_sec": 25,
+  "formats": [
+    "txt",
+    "srt"
+  ],
+  "output_mode": "beside",
+  "output_dir": "",
+  "last_input_dir": "",
+  "open_folder_after": true,
+  "window_geometry": "1080x860"
+}

@@ -1,0 +1,32 @@
+# Сборка и локальные кэши
+/target/
+/tools/
+/.cargo/
+/__pycache__/
+*.tmp
+*.log
+
+# Бинарники и runtime-зависимости (собираются/скачиваются скриптами)
+/v2t.exe
+/v2t
+/*.dll
+/*.dylib
+/*.so
+/bin/
+/dist/
+/installer/redist/
+/runtime/
+
+# Модели и результаты работы
+/models/
+/logs/
+/output/
+
+# Локальная история/заметки сессии и архив Python-версии
+/SESSION.md
+/legacy-python/
+
+# ОС
+.DS_Store
+Thumbs.db
+desktop.ini

@@ -1,0 +1,29 @@
+﻿V2T — сторонние компоненты и лицензии
+=====================================
+
+V2T (исходный код приложения) — MIT.
+
+GigaAM-v4 (модель распознавания речи, Сбер / salute-developers) — MIT.
+ONNX-порт: https://huggingface.co/ai-babai/gigaam-v4-onnx (MIT, Apache-2.0 компоненты).
+
+ONNX Runtime (Microsoft) — MIT.
+
+whisper.cpp / ggml (ggml-org) — MIT.
+whisper-rs (Rust bindings) — Unlicense/MIT.
+
+FFmpeg (static build essentials, gyan.dev) — GNU GPL v3 (сборка включает GPL-компоненты).
+Исходный код: https://ffmpeg.org/download.html ; сборка: https://www.gyan.dev/ffmpeg/builds/
+
+CUDA runtime и cuBLAS (NVIDIA Corporation) — проприетарные компоненты, распространяются
+по лицензии NVIDIA CUDA Toolkit EULA (разрешено распространение runtime-библиотек).
+
+Microsoft Visual C++ Runtime (msvcp140.dll, msvcp140_1.dll, vcruntime140.dll, vcruntime140_1.dll) —
+распространяемые компоненты Microsoft (Visual Studio Redistributable License).
+
+DirectML (Microsoft) — компонент Windows / DirectX (MIT для заголовков, runtime по лицензии Microsoft).
+
+Rust-библиотеки: egui/eframe (MIT/Apache-2.0), rfd (MIT), reqwest (MIT/Apache-2.0),
+serde/serde_json (MIT/Apache-2.0), winreg (MIT), ort (MIT/Apache-2.0).
+
+Модели Whisper (Systran/faster-whisper, ggml-порт ggerganov/whisper.cpp) — MIT.
+Silero VAD (ggml-порт ggml-org/whisper-vad) — MIT.

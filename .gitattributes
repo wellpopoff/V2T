@@ -1,0 +1,15 @@
+* text=auto
+
+*.rs text eol=lf
+*.toml text eol=lf
+*.md text eol=lf
+*.txt text eol=lf
+*.sh text eol=lf
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+*.nsi text eol=crlf
+
+assets/*.bin binary
+assets/*.ico binary
+assets/*.png binary
+assets/*.rgba binary
