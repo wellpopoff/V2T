@@ -89,8 +89,14 @@ fn copy_entry(src: &Path, dst: &Path) -> Result<(), String> {
         if let Some(parent) = dst.parent() {
             fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
-        if dst.exists() && !dst.is_file() {
-            let _ = fs::remove_dir_all(dst);
+        if dst.exists() {
+            if dst.is_dir() {
+                let _ = fs::remove_dir_all(dst);
+            } else {
+                // Сначала удаляем старый файл: на Linux это позволяет заменить
+                // даже запущенный в данный момент бинарник (unlink вместо ETXTBSY).
+                let _ = fs::remove_file(dst);
+            }
         }
         fs::copy(src, dst).map_err(|e| {
             format!(

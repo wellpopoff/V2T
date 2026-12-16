@@ -409,6 +409,15 @@ pub struct V2tApp {
     dialog: Option<(String, String)>,
     confirm_delete: Option<String>,
     icon_tex: egui::TextureHandle,
+
+    update_checking: bool,
+    update_offer: Option<crate::update::UpdateInfo>,
+    updating: bool,
+    update_progress: f32,
+    update_stage: String,
+    update_detail: String,
+    update_cancel: Arc<AtomicBool>,
+    close_after_update: bool,
 }
 
 impl V2tApp {
@@ -473,6 +482,14 @@ impl V2tApp {
             dialog: None,
             confirm_delete: None,
             icon_tex,
+            update_checking: false,
+            update_offer: None,
+            updating: false,
+            update_progress: 0.0,
+            update_stage: String::new(),
+            update_detail: String::new(),
+            update_cancel: Arc::new(AtomicBool::new(false)),
+            close_after_update: false,
         };
         app.append_log("Добро пожаловать в V2T! Выберите файл и нажмите «Транскрибировать».");
         app.append_log(&format!(
@@ -492,7 +509,8 @@ impl V2tApp {
             app.cfg.last_input_dir.clear();
         }
         let ctx = cc.egui_ctx.clone();
-        worker::spawn_gpu_detect(tx, ctx);
+        worker::spawn_gpu_detect(tx.clone(), ctx.clone());
+        worker::spawn_update_check(tx, ctx, false);
         app
     }
 
@@ -609,7 +627,7 @@ impl V2tApp {
     }
 
     fn start_work(&mut self, ctx: &egui::Context) {
-        if self.busy {
+        if self.busy || self.updating {
             return;
         }
         let src = self.file_path.trim().trim_matches('"').to_string();
@@ -669,7 +687,7 @@ impl V2tApp {
     }
 
     fn start_model_download(&mut self, ctx: &egui::Context) {
-        if self.busy {
+        if self.busy || self.updating {
             return;
         }
         let spec = self.selected_spec();
@@ -726,6 +744,40 @@ impl V2tApp {
             self.cancel.store(true, Ordering::Relaxed);
             self.stage = "Отмена…".into();
         }
+    }
+
+    fn check_updates(&mut self, ctx: &egui::Context) {
+        if self.update_checking || self.updating || self.busy {
+            return;
+        }
+        self.update_checking = true;
+        self.append_log("Проверка обновлений на GitHub…");
+        worker::spawn_update_check(self.tx.clone(), ctx.clone(), true);
+    }
+
+    fn start_update_install(&mut self, ctx: &egui::Context, info: crate::update::UpdateInfo) {
+        if self.busy || self.updating {
+            self.set_dialog(
+                "Обновление",
+                "Дождитесь завершения текущей операции или отмените её, затем повторите обновление.".into(),
+            );
+            return;
+        }
+        self.update_offer = None;
+        self.updating = true;
+        self.close_after_update = false;
+        self.update_progress = 0.0;
+        self.update_stage = "Скачивание обновления…".into();
+        self.update_detail.clear();
+        self.update_cancel = Arc::new(AtomicBool::new(false));
+        self.append_log(&format!("Начато обновление до версии V2T {}.", info.version));
+        worker::spawn_update_install(
+            self.tx.clone(),
+            ctx.clone(),
+            info,
+            crate::paths::base_dir(),
+            self.update_cancel.clone(),
+        );
     }
 
     fn open_folder(&self) {
@@ -849,6 +901,88 @@ impl V2tApp {
                     format!("Не удалось скачать модель.\n\n{msg}\n\nПроверьте интернет/VPN и попробуйте снова."),
                 );
             }
+            Event::UpdateChecked(outcome, manual) => {
+                self.update_checking = false;
+                if let Some(info) = outcome.info {
+                    self.append_log(&format!(
+                        "Доступно обновление V2T {} (установлена {}).",
+                        info.version,
+                        env!("CARGO_PKG_VERSION")
+                    ));
+                    self.update_offer = Some(info);
+                } else if manual {
+                    if outcome.newer {
+                        self.set_dialog(
+                            "Обновление",
+                            format!(
+                                "Вышла новая версия V2T {}, но в релизе нет установщика для вашей платформы.\n\nСтраница релиза: {}",
+                                outcome.latest_version, outcome.release_url
+                            ),
+                        );
+                    } else if crate::update::version_gt(
+                        env!("CARGO_PKG_VERSION"),
+                        &outcome.latest_version,
+                    ) {
+                        self.set_dialog(
+                            "Обновления",
+                            format!(
+                                "У вас установлена версия V2T {} — она новее последнего релиза на GitHub ({}).",
+                                env!("CARGO_PKG_VERSION"),
+                                outcome.latest_version
+                            ),
+                        );
+                    } else {
+                        self.set_dialog(
+                            "Обновления",
+                            format!(
+                                "Установлена последняя версия V2T ({}).",
+                                env!("CARGO_PKG_VERSION")
+                            ),
+                        );
+                    }
+                }
+            }
+            Event::UpdateCheckFailed(msg, manual) => {
+                self.update_checking = false;
+                if manual {
+                    self.set_dialog(
+                        "Ошибка проверки обновлений",
+                        format!("Не удалось проверить обновления:\n{msg}"),
+                    );
+                } else {
+                    self.append_log(&format!("Не удалось проверить обновления: {msg}"));
+                }
+            }
+            Event::UpdateProgress {
+                stage,
+                detail,
+                progress,
+            } => {
+                if let Some(s) = stage {
+                    self.update_stage = s;
+                }
+                if let Some(d) = detail {
+                    self.update_detail = d;
+                }
+                if let Some(p) = progress {
+                    self.update_progress = p.clamp(0.0, 1.0);
+                }
+            }
+            Event::UpdateDone { message, close } => {
+                self.updating = false;
+                self.update_progress = 1.0;
+                self.append_log(&message);
+                if close {
+                    self.close_after_update = true;
+                } else {
+                    self.set_dialog("Обновление", message);
+                }
+            }
+            Event::UpdateError(msg) => {
+                self.updating = false;
+                self.append_log(&format!("Ошибка обновления: {msg}"));
+                self.set_dialog("Ошибка обновления", msg);
+            }
         }
     }
 
@@ -893,7 +1027,7 @@ impl V2tApp {
 
     // ------------------------------------------------------------ верхняя панель
 
-    fn ui_top(&mut self, ui: &mut egui::Ui) {
+    fn ui_top(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         ui.horizontal(|ui| {
             ui.add(egui::Image::new((
                 self.icon_tex.id(),
@@ -949,6 +1083,15 @@ impl V2tApp {
                     Color32::from_rgb(125, 211, 252),
                     Color32::from_rgba_unmultiplied(56, 189, 248, 26),
                 );
+                let can_check = !self.update_checking && !self.updating && !self.busy;
+                let check_label = if self.update_checking {
+                    "Проверка обновлений…"
+                } else {
+                    "Проверить обновления"
+                };
+                if soft_button(ui, check_label, can_check, Some(176.0), 30.0).clicked() {
+                    self.check_updates(ctx);
+                }
             });
         });
     }
@@ -1315,7 +1458,15 @@ impl V2tApp {
         card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
             let w = ui.available_width();
-            if accent_button(ui, "Транскрибировать", !self.busy, Some(w), 44.0).clicked() {
+            if accent_button(
+                ui,
+                "Транскрибировать",
+                !self.busy && !self.updating,
+                Some(w),
+                44.0,
+            )
+            .clicked()
+            {
                 self.start_work(ctx);
             }
             ui.add_space(2.0);
@@ -1517,6 +1668,146 @@ impl V2tApp {
     }
 
     fn show_dialogs(&mut self, ctx: &egui::Context) {
+        if let Some(info) = self.update_offer.clone() {
+            let can_install = !self.busy && !self.updating && !self.update_checking;
+            egui::Window::new("Доступно обновление")
+                .collapsible(false)
+                .resizable(false)
+                .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
+                .frame(
+                    egui::Frame::new()
+                        .fill(CARD)
+                        .stroke(Stroke::new(1.0_f32, ACCENT))
+                        .corner_radius(CornerRadius::same(14))
+                        .inner_margin(Margin::same(18)),
+                )
+                .show(ctx, |ui| {
+                    ui.set_max_width(500.0);
+                    ui.label(bold(
+                        &format!("Вышла новая версия V2T {}", info.version),
+                        16.0,
+                        ACCENT,
+                    ));
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new(format!(
+                            "У вас установлена версия {}. Доступно обновление с GitHub Releases.",
+                            env!("CARGO_PKG_VERSION")
+                        ))
+                        .size(13.0)
+                        .color(FG),
+                    );
+                    if !info.notes.trim().is_empty() {
+                        ui.add_space(6.0);
+                        egui::Frame::new()
+                            .fill(INPUT_BG)
+                            .stroke(Stroke::new(1.0_f32, BORDER))
+                            .corner_radius(CornerRadius::same(8))
+                            .inner_margin(Margin::same(8))
+                            .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                egui::ScrollArea::vertical()
+                                    .id_salt("update_notes_scroll")
+                                    .max_height(130.0)
+                                    .auto_shrink([false, true])
+                                    .show(ui, |ui| {
+                                        ui.label(
+                                            RichText::new(info.notes.trim())
+                                                .size(11.5)
+                                                .color(MUTED),
+                                        );
+                                    });
+                            });
+                    }
+                    ui.add_space(6.0);
+                    let size = if info.asset_size > 0 {
+                        format!("{:.1} МБ", info.asset_size as f64 / (1024.0 * 1024.0))
+                    } else {
+                        "размер неизвестен".into()
+                    };
+                    ui.label(
+                        RichText::new(format!("Файл: {} · {}", info.asset_name, size))
+                            .size(11.5)
+                            .color(MUTED),
+                    );
+                    ui.label(
+                        RichText::new(
+                            "Скачать и установить обновление? Приложение загрузит файл, проверит его SHA-256, установит обновление и перезапустится.",
+                        )
+                        .size(12.0)
+                        .color(FG),
+                    );
+                    ui.add_space(10.0);
+                    ui.horizontal(|ui| {
+                        if accent_button(
+                            ui,
+                            "Скачать и установить",
+                            can_install,
+                            Some(190.0),
+                            36.0,
+                        )
+                        .clicked()
+                        {
+                            self.start_update_install(ctx, info.clone());
+                        }
+                        if soft_button(ui, "Позже", true, Some(96.0), 36.0).clicked() {
+                            self.update_offer = None;
+                        }
+                        if soft_button(ui, "Страница релиза", true, Some(150.0), 36.0).clicked() {
+                            crate::update::open_url(&info.release_url);
+                        }
+                    });
+                    if !can_install && self.busy {
+                        ui.label(
+                            RichText::new("Дождитесь завершения текущей операции, чтобы установить обновление.")
+                                .size(11.0)
+                                .color(WARN),
+                        );
+                    }
+                });
+        }
+        if self.updating {
+            egui::Window::new("Обновление V2T")
+                .collapsible(false)
+                .resizable(false)
+                .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
+                .frame(
+                    egui::Frame::new()
+                        .fill(CARD)
+                        .stroke(Stroke::new(1.0_f32, BORDER))
+                        .corner_radius(CornerRadius::same(14))
+                        .inner_margin(Margin::same(18)),
+                )
+                .show(ctx, |ui| {
+                    ui.set_max_width(460.0);
+                    ui.label(bold(&self.update_stage, 15.0, FG));
+                    ui.add_space(6.0);
+                    ui.add(
+                        egui::ProgressBar::new(self.update_progress)
+                            .desired_width(430.0)
+                            .show_percentage(),
+                    );
+                    if !self.update_detail.is_empty() {
+                        ui.add_space(2.0);
+                        ui.label(RichText::new(&self.update_detail).size(11.5).color(MUTED));
+                    }
+                    ui.add_space(8.0);
+                    let can_cancel = self.update_progress < 0.8;
+                    if can_cancel {
+                        if soft_button(ui, "Отменить загрузку", true, Some(160.0), 34.0).clicked()
+                        {
+                            self.update_cancel.store(true, Ordering::Relaxed);
+                            self.update_stage = "Отмена…".into();
+                        }
+                    } else {
+                        ui.label(
+                            RichText::new("Идёт установка обновления, не закрывайте приложение…")
+                                .size(11.5)
+                                .color(MUTED),
+                        );
+                    }
+                });
+        }
         if let Some((title, text)) = self.dialog.clone() {
             egui::Window::new(title)
                 .collapsible(false)
@@ -1581,6 +1872,10 @@ impl V2tApp {
 impl eframe::App for V2tApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll_events();
+        if self.close_after_update {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            return;
+        }
 
         if !self.busy {
             let dropped: Vec<std::path::PathBuf> = ctx.input(|i| {
@@ -1604,7 +1899,7 @@ impl eframe::App for V2tApp {
                     .inner_margin(Margin::symmetric(16, 8)),
             )
             .show(ctx, |ui| {
-                self.ui_top(ui);
+                self.ui_top(ui, ctx);
             });
 
         egui::TopBottomPanel::bottom("footer_bar")

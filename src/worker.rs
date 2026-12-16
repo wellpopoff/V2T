@@ -33,6 +33,18 @@ pub enum Event {
     Cancelled,
     ModelDone(String),
     ModelError(String),
+    UpdateChecked(crate::update::CheckOutcome, bool),
+    UpdateCheckFailed(String, bool),
+    UpdateProgress {
+        stage: Option<String>,
+        detail: Option<String>,
+        progress: Option<f32>,
+    },
+    UpdateDone {
+        message: String,
+        close: bool,
+    },
+    UpdateError(String),
 }
 
 fn send(tx: &Sender<Event>, ctx: &eframe::egui::Context, ev: Event) {
@@ -44,6 +56,111 @@ pub fn spawn_gpu_detect(tx: Sender<Event>, ctx: eframe::egui::Context) {
     std::thread::spawn(move || {
         let info = crate::gpu::nvidia_info();
         send(&tx, &ctx, Event::Gpu(info));
+    });
+}
+
+pub fn spawn_update_check(tx: Sender<Event>, ctx: eframe::egui::Context, manual: bool) {
+    std::thread::spawn(move || match crate::update::check_latest() {
+        Ok(outcome) => send(&tx, &ctx, Event::UpdateChecked(outcome, manual)),
+        Err(e) => send(&tx, &ctx, Event::UpdateCheckFailed(e, manual)),
+    });
+}
+
+pub fn spawn_update_install(
+    tx: Sender<Event>,
+    ctx: eframe::egui::Context,
+    info: crate::update::UpdateInfo,
+    base_dir: std::path::PathBuf,
+    cancel: Arc<AtomicBool>,
+) {
+    std::thread::spawn(move || {
+        send(
+            &tx,
+            &ctx,
+            Event::UpdateProgress {
+                stage: Some("Скачивание обновления…".into()),
+                detail: None,
+                progress: Some(0.0),
+            },
+        );
+        send(
+            &tx,
+            &ctx,
+            Event::Log(format!(
+                "Скачивание обновления V2T {} ({})…",
+                info.version,
+                info.asset_name
+            )),
+        );
+        let dest = std::env::temp_dir().join(&info.asset_name);
+        let progress = |done: u64, total: u64| {
+            let frac = if total > 0 {
+                (done as f64 / total as f64).clamp(0.0, 1.0) as f32
+            } else {
+                0.0
+            };
+            let _ = tx.send(Event::UpdateProgress {
+                stage: None,
+                detail: Some(format!(
+                    "{} / {}",
+                    download::human_size(done),
+                    download::human_size(total)
+                )),
+                progress: Some(frac * 0.8),
+            });
+            ctx.request_repaint();
+        };
+        if let Err(e) = crate::update::download_update_verified(&info, &dest, &progress, &cancel) {
+            if cancel.load(Ordering::Relaxed) || e == "Отменено" {
+                send(
+                    &tx,
+                    &ctx,
+                    Event::UpdateError("Загрузка обновления отменена.".into()),
+                );
+            } else {
+                send(&tx, &ctx, Event::UpdateError(e));
+            }
+            return;
+        }
+        if cancel.load(Ordering::Relaxed) {
+            send(
+                &tx,
+                &ctx,
+                Event::UpdateError("Загрузка обновления отменена.".into()),
+            );
+            return;
+        }
+        send(
+            &tx,
+            &ctx,
+            Event::UpdateProgress {
+                stage: Some("Установка обновления…".into()),
+                detail: None,
+                progress: Some(0.85),
+            },
+        );
+        ctx.request_repaint();
+        let log = |msg: &str| send(&tx, &ctx, Event::Log(msg.to_string()));
+        match crate::update::apply_update(&dest, &base_dir, &log) {
+            Ok(result) => {
+                let (message, close) = match result {
+                    crate::update::ApplyResult::Restarted(m) => (m, true),
+                    crate::update::ApplyResult::ExitForUpdate(m) => (m, true),
+                    crate::update::ApplyResult::OpenedInstaller(m) => (m, false),
+                };
+                send(
+                    &tx,
+                    &ctx,
+                    Event::UpdateProgress {
+                        stage: Some("Готово".into()),
+                        detail: None,
+                        progress: Some(1.0),
+                    },
+                );
+                send(&tx, &ctx, Event::UpdateDone { message, close });
+            }
+            Err(e) => send(&tx, &ctx, Event::UpdateError(e)),
+        }
     });
 }
 
