@@ -12,6 +12,8 @@ mod paths;
 mod subtitles;
 mod ui;
 mod worker;
+#[cfg(target_os = "linux")]
+mod installer_gui;
 
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -101,10 +103,58 @@ fn print_usage() {
     println!(
         "V2T — офлайн-расшифровка видео и аудио\n\n\
          Использование:\n\
-           v2t.exe                       запустить графический интерфейс\n\
-           v2t.exe --selftest FILE [--model ID] [--language CODE] [--formats txt,srt]\n\
-                   [--json-out FILE] [--cpu] [--verbose]\n"
+           v2t                           запустить графический интерфейс\n\
+           v2t --selftest FILE [--model ID] [--language CODE] [--formats txt,srt]\n\
+               [--json-out FILE] [--cpu] [--verbose]\n\
+           v2t --download-model ID       скачать модель в models/ (--verbose для прогресса)\n"
     );
+}
+
+/// Скачивание модели по ID (используется установщиком и для проверки).
+fn run_download_model(id: &str, verbose: bool) -> i32 {
+    paths::ensure_dirs();
+    let Some(spec) = models::find_model(id) else {
+        eprintln!("Неизвестная модель: {id}");
+        return 2;
+    };
+    if spec.is_available() {
+        println!("Модель {} уже скачана.", spec.id);
+        return 0;
+    }
+    println!(
+        "Скачивание модели {} (~{:.2} ГБ)…",
+        spec.id,
+        spec.size_mb / 1024.0
+    );
+    let cancel = AtomicBool::new(false);
+    let progress = |done: u64, total: u64| {
+        if verbose {
+            let frac = if total > 0 {
+                done as f64 / total as f64
+            } else {
+                0.0
+            };
+            print!(
+                "\r  модель: {:5.1}%  ({} / {})",
+                frac * 100.0,
+                download::human_size(done),
+                download::human_size(total)
+            );
+            let _ = std::io::stdout().flush();
+        }
+    };
+    match download::download_model(&spec, &progress, &cancel) {
+        Ok(()) => {
+            println!();
+            println!("Готово: модель {} скачана.", spec.id);
+            0
+        }
+        Err(e) => {
+            println!();
+            eprintln!("Ошибка загрузки модели: {e}");
+            1
+        }
+    }
 }
 
 fn run_selftest(
@@ -253,10 +303,43 @@ fn run_selftest(
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    #[cfg(target_os = "linux")]
+    {
+        if args.get(1).map(|s| s.as_str()) == Some("--installer-gui") {
+            if args.len() < 5 {
+                eprintln!("Использование: v2t --installer-gui STAGE_DIR VERSION GLIBC_REQ [TARGET]");
+                std::process::exit(2);
+            }
+            let code = installer_gui::run_gui(
+                std::path::PathBuf::from(&args[2]),
+                args[3].clone(),
+                args[4].clone(),
+                args.get(5).cloned(),
+            );
+            std::process::exit(code);
+        }
+        if args.get(1).map(|s| s.as_str()) == Some("--installer-apply") {
+            if args.len() < 5 {
+                eprintln!(
+                    "Использование: v2t --installer-apply STAGE_DIR VERSION TARGET [MODEL_ID...]"
+                );
+                std::process::exit(2);
+            }
+            let models: Vec<String> = args[5..].to_vec();
+            let code = installer_gui::run_cli(
+                std::path::Path::new(&args[2]),
+                &args[3],
+                std::path::Path::new(&args[4]),
+                &models,
+            );
+            std::process::exit(code);
+        }
+    }
     if args.len() > 1 {
         ensure_console();
     }
     let mut selftest: Option<String> = None;
+    let mut download_model_arg: Option<String> = None;
     let mut model_arg: Option<String> = None;
     let mut language_arg: Option<String> = None;
     let mut formats_arg: Option<String> = None;
@@ -270,6 +353,11 @@ fn main() {
             "--selftest" => {
                 i += 1;
                 selftest = args.get(i).cloned();
+                if selftest.is_none() {
+                    eprintln!("Не указан файл для --selftest");
+                    print_usage();
+                    std::process::exit(2);
+                }
             }
             "--model" => {
                 i += 1;
@@ -286,6 +374,15 @@ fn main() {
             "--json-out" => {
                 i += 1;
                 json_out = args.get(i).cloned();
+            }
+            "--download-model" => {
+                i += 1;
+                download_model_arg = args.get(i).cloned();
+                if download_model_arg.is_none() {
+                    eprintln!("Не указан ID модели для --download-model");
+                    print_usage();
+                    std::process::exit(2);
+                }
             }
             "--verbose" => verbose = true,
             "--cpu" => use_gpu = false,
@@ -304,6 +401,10 @@ fn main() {
 
     VERBOSE.store(verbose, Ordering::Relaxed);
     paths::ensure_dirs();
+
+    if let Some(id) = download_model_arg {
+        std::process::exit(run_download_model(&id, verbose));
+    }
 
     if let Some(file) = selftest {
         let code = run_selftest(

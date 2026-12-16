@@ -68,22 +68,45 @@
    - опционально применяется Silero VAD с настраиваемым порогом.
 4. **Сегменты** (таймкоды + текст) экспортируются в TXT/SRT/VTT/JSON. Для CTC таймкоды берутся по позициям токенов, для RNN-T — пропорционально длине предложений внутри фрагмента.
 
-## Установка (Windows)
+## Установка
 
-Готовый установщик: **`dist\V2T-Setup-0.1.0.exe`** (собирается `make_installer.bat`).
+### Linux
+
+Готовый установщик: **`dist/V2T-Setup-0.2.0-linux-x86_64.run`** (собирается `./make_installer_linux.sh --build`).
+
+```bash
+chmod +x V2T-Setup-0.2.0-linux-x86_64.run
+./V2T-Setup-0.2.0-linux-x86_64.run
+```
+
+- Запускает **графический установщик** (стиль V2T): выбор папки установки (по умолчанию `~/.local/opt/V2T` или кнопка «Обзор…»), наглядная проверка требований (Linux x86_64, glibc, свободное место, права на запись, графическое окружение, Vulkan-драйвер), выбор дополнительных моделей для скачивания и прогресс установки. Если графического окружения нет или указан `--text`/`--yes`, работает консольный режим.
+- **Выбор моделей:** GigaAM-v4 CTC всегда в комплекте; в окне установщика можно отметить дополнительные модели — GigaAM-v4 RNN-T, GigaAM Multilingual-v2, любые Whisper-модели (tiny/base/small/medium/large-v3 и др.) — они будут скачаны с HuggingFace при установке (с прогрессом и отменой). Уже установленные модели при обновлении помечаются и не скачиваются повторно; остальные можно докачать позже из интерфейса V2T.
+- Проверяет целостность архива (SHA-256). Установка от обычного пользователя, без root. Создаёт ярлык в меню приложений, иконку и симлинк `~/.local/bin/v2t`; удаление — `<папка установки>/uninstall.sh`.
+- Включает всё необходимое для работы офлайн: `v2t` (Whisper Vulkan+CPU и GigaAM ONNX), встроенный ONNX Runtime, библиотеки `libvulkan.so.1`/`libstdc++`/`libgcc_s`, статический `ffmpeg`, модель GigaAM-v4.
+- Если Vulkan-драйвер не найден, установщик предупреждает и настраивает Whisper на CPU (`use_gpu=false`); GigaAM всегда работает на CPU.
+- Опции: `--dir PATH` (задать/предзаполнить путь), `--models ID1,ID2` (доп. модели для консольного режима), `--text` (консольный режим), `--yes`, `--check`, `--uninstall`, `--help`. При обновлении сохраняются `config.json`, `logs/`, `output/` и скачанные модели.
+- Бинарник собран в Debian 13 (trixie); требуется glibc >= 2.39 (Ubuntu 24.04+, Debian 13+, Fedora 40+ и новее) — установщик проверяет версию glibc. Причина: prebuilt ONNX Runtime требует glibc >= 2.38.
+
+### Windows
+
+Готовый установщик: **`dist\V2T-Setup-0.2.0.exe`** (собирается `make_installer.bat`; см. [BUILD.md](BUILD.md) о сборке и добавлении моделей на страницу компонентов).
 
 - Установка не требует прав администратора: по умолчанию в `%LOCALAPPDATA%\Programs\V2T`.
 - Включает `v2t.exe`, библиотеки CUDA (`cublas64_13.dll`, `cublasLt64_13.dll`, `cudart64_13.dll`), `DirectML.dll`, VC++ Runtime, `bin\ffmpeg.exe`, модель GigaAM-v4 CTC, VAD Silero, модель Whisper `small-q5_1` (опциональный компонент), `config.json`, README и уведомления о лицензиях.
 - Создаёт ярлыки в меню «Пуск» и на рабочем столе, запись в «Установка и удаление программ» и деинсталлятор `uninstall.exe`.
-- Тихая установка: `V2T-Setup-0.1.0.exe /S /D=C:\V2T`.
+- Тихая установка: `V2T-Setup-0.2.0.exe /S /D=C:\V2T`.
 
-Остальные модели GigaAM и Whisper скачиваются из приложения при выборе (кнопка «Скачать» или автоматически при запуске транскрибации).
+Остальные модели GigaAM и Whisper скачиваются из приложения при выборе (кнопка «Скачать» / `v2t.exe --download-model ID`) или могут быть добавлены отдельными секциями в `installer\V2T.nsi` (инструкция в [BUILD.md](BUILD.md)).
+
+### macOS
+
+Готового установщика в релизе нет — сборка `.app`/`.dmg` из исходников описана в [BUILD.md](BUILD.md#macos): `cargo build --release` (Metal + CPU), `.app` с `Contents/MacOS/{v2t,bin/ffmpeg,models,config.json}`, иконка, ad-hoc подпись и `hdiutil create ... .dmg`.
 
 ## Сборка
 
-- **Windows** — `build.bat`: собирает переносимый CUDA-kit из pip-пакетов NVIDIA в `tools\cuda13`, генерирует `cublas.lib`/`cublasLt.lib`, собирает release-сборку (CMake + Ninja + vcvars64) и копирует exe/DLL в корень. Нужны Rust (MSVC), VS Build Tools, CMake, Ninja, `libclang`. `make_installer.bat` собирает NSIS-установщик.
-- **Linux** — `cargo build --release` (CPU) или `cargo build --release --features cuda` / `--features vulkan`; нужны `build-essential`, `cmake`, `libssl-dev`, `libclang-dev`, `ffmpeg` и библиотеки X11/Wayland/OpenGL.
-- **macOS** — `xcode-select --install`, `brew install cmake ffmpeg pkg-config`, затем `cargo build --release` (Metal включается автоматически в `Cargo.toml`).
+- **Windows** — `build.bat`: собирает переносимый CUDA-kit из pip-пакетов NVIDIA в `tools\cuda13`, генерирует `cublas.lib`/`cublasLt.lib`, собирает release-сборку (CMake + Ninja + vcvars64) и копирует exe/DLL в корень. Нужны Rust (MSVC), VS Build Tools, CMake, Ninja, `libclang`. `make_installer.bat` собирает NSIS-установщик (мастер с выбором пути и компонентов/моделей).
+- **Linux** — `cargo build --release` (CPU) или `cargo build --release --features vulkan` / `--features cuda` (GPU + CPU в одном бинарнике, выбор галочкой «Использовать GPU» в интерфейсе); нужны `build-essential`, `cmake`, `libssl-dev`, `libclang-dev`, `ffmpeg` и библиотеки X11/Wayland/OpenGL, для Vulkan — `vulkan-headers`, `libvulkan-dev`, `glslc`; установщик `.run` — `./make_installer_linux.sh --build` (Podman + Debian 13).
+- **macOS** — `xcode-select --install`, `brew install cmake ffmpeg pkg-config`, затем `cargo build --release` (Metal включается автоматически в `Cargo.toml`); `.app`/`.dmg` и модели — в [BUILD.md](BUILD.md#macos).
 
 Подробные пошаговые инструкции для всех трёх ОС — в [BUILD.md](BUILD.md).
 
@@ -114,7 +137,7 @@
 | `beam_size` | Beam search (Whisper) | `5` |
 | `condition_on_previous_text` | Учитывать предыдущий текст (Whisper) | `false` |
 | `initial_prompt` | Начальный промпт (Whisper) | — |
-| `use_gpu` | Использовать GPU (CUDA) для Whisper | `true` |
+| `use_gpu` | Использовать GPU (CUDA/Metal/Vulkan) для Whisper | `true` |
 | `flash_attn` | Flash Attention (Whisper) | `false` |
 | `threads` | Потоки CPU (`0` = авто) | `0` |
 | `gigaam_chunk_sec` | Максимальная длина фрагмента GigaAM, с (5–29) | `25` |

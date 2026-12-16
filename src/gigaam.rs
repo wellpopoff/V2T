@@ -127,23 +127,25 @@ fn text_to_segments(text: &str, chunk_start: f64, chunk_end: f64) -> Vec<Segment
     let chars: Vec<char> = text.chars().collect();
     let mut pieces: Vec<String> = Vec::new();
     let mut cur = String::new();
+    // Позиция последнего пробела в символах (не в байтах UTF-8).
     let mut last_space_len = 0usize;
     let mut i = 0usize;
     while i < chars.len() {
         let ch = chars[i];
         cur.push(ch);
+        let cur_len = cur.chars().count();
         if ch == ' ' {
-            last_space_len = cur.len();
+            last_space_len = cur_len;
         }
         let next_is_boundary = i + 1 >= chars.len() || chars[i + 1].is_whitespace();
         let next_is_upper_or_end = i + 1 >= chars.len()
             || chars[i + 1].is_whitespace()
             || chars[i + 1].is_uppercase();
-        if matches!(ch, '.' | '!' | '?' | '…') && next_is_boundary && cur.chars().count() >= 12 && next_is_upper_or_end {
+        if matches!(ch, '.' | '!' | '?' | '…') && next_is_boundary && cur_len >= 12 && next_is_upper_or_end {
             pieces.push(cur.trim().to_string());
             cur.clear();
             last_space_len = 0;
-        } else if cur.chars().count() >= 220 {
+        } else if cur_len >= 220 {
             if last_space_len > 40 {
                 let tail: String = cur.chars().skip(last_space_len).collect();
                 let head: String = cur.chars().take(last_space_len).collect();
@@ -153,6 +155,7 @@ fn text_to_segments(text: &str, chunk_start: f64, chunk_end: f64) -> Vec<Segment
             } else {
                 pieces.push(cur.trim().to_string());
                 cur.clear();
+                last_space_len = 0;
             }
         }
         i += 1;
@@ -193,6 +196,7 @@ fn text_to_segments(text: &str, chunk_start: f64, chunk_end: f64) -> Vec<Segment
 
 // ---------------------------------------------------------------- лог-мел для RNN-T
 
+#[allow(clippy::chunks_exact_to_as_chunks)]
 fn mel_constants() -> &'static (Vec<f32>, Vec<f32>) {
     MEL_CONSTANTS.get_or_init(|| {
         let win_bytes = include_bytes!("../assets/gigaam_mel_window.bin");
@@ -296,13 +300,9 @@ fn skip_field(data: &[u8], pos: &mut usize, wire: u64) -> bool {
                 false
             }
         }
-        5 => {
-            if *pos + 4 <= data.len() {
-                *pos += 4;
-                true
-            } else {
-                false
-            }
+        5 if *pos + 4 <= data.len() => {
+            *pos += 4;
+            true
         }
         _ => false,
     }
@@ -519,8 +519,13 @@ impl CtcModel {
         let (_, enc_len) = enc_len_val
             .try_extract_tensor::<i64>()
             .map_err(|e| format!("GigaAM encoded_lengths: {e}"))?;
-        let frames = (*enc_len.first().unwrap_or(&0) as usize).min(lp_shape[1]);
-        let classes = lp_shape[2];
+        let classes = lp_shape.get(2).copied().unwrap_or(0);
+        let frames = (*enc_len.first().unwrap_or(&0) as usize)
+            .min(lp_shape.get(1).copied().unwrap_or(0));
+        if classes == 0 || frames == 0 {
+            return Ok(Vec::new());
+        }
+        let frames = frames.min(lp_data.len() / classes);
 
         let mut out: Vec<(String, f64)> = Vec::new();
         let mut prev_label: Option<usize> = None;

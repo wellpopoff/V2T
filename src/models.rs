@@ -166,7 +166,7 @@ pub fn models() -> Vec<ModelSpec> {
         list.push(ModelSpec {
             id: (*id).to_string(),
             label: (*label).to_string(),
-            description: "Whisper · whisper.cpp · CUDA/CPU · перевод на английский · VAD",
+            description: "Whisper · whisper.cpp · GPU/CPU · перевод на английский · VAD",
             engine: EngineKind::Whisper,
             files: vec![whisper_file(file, *mb), vad_file()],
             size_mb: mb + 0.8,

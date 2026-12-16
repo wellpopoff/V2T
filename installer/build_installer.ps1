@@ -62,10 +62,12 @@ if (-not (Test-Path $makensis)) {
     if (-not (Test-Path $makensis)) { throw "makensis.exe не найден после распаковки NSIS" }
 }
 
-# 4. Сборка установщика
+# 4. Сборка установщика (версия берётся из installer\V2T.nsi)
+$nsiText = Get-Content (Join-Path $PSScriptRoot 'V2T.nsi') -Raw -Encoding UTF8
+if ($nsiText -match '!define APP_VERSION "([^"]+)"') { $version = $Matches[1] } else { throw 'Не найдена APP_VERSION в V2T.nsi' }
 $dist = Join-Path $root 'dist'
 New-Item -ItemType Directory -Force -Path $dist | Out-Null
-$outFile = Join-Path $dist 'V2T-Setup-0.1.0.exe'
+$outFile = Join-Path $dist "V2T-Setup-$version.exe"
 if (Test-Path $outFile) { Remove-Item $outFile -Force }
 
 Write-Host "Сборка установщика V2T (NSIS)..." -ForegroundColor Cyan

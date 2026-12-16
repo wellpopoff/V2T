@@ -11,8 +11,15 @@ ONNX Runtime (Microsoft) — MIT.
 whisper.cpp / ggml (ggml-org) — MIT.
 whisper-rs (Rust bindings) — Unlicense/MIT.
 
-FFmpeg (static build essentials, gyan.dev) — GNU GPL v3 (сборка включает GPL-компоненты).
-Исходный код: https://ffmpeg.org/download.html ; сборка: https://www.gyan.dev/ffmpeg/builds/
+FFmpeg (Windows: static build essentials, gyan.dev; Linux: static build amd64, John Van Sickle) — GNU GPL v3
+(сборки включают GPL-компоненты).
+Исходный код: https://ffmpeg.org/download.html ; сборки: https://www.gyan.dev/ffmpeg/builds/ ,
+https://johnvansickle.com/ffmpeg/
+
+Linux-установщик V2T также включает:
+- Vulkan Loader (libvulkan.so.1, Khronos Group, Apache-2.0) — из дистрибутива Debian 13 (trixie);
+- libstdc++ и libgcc_s (GCC Runtime Library, GPL-3.0 с GCC Runtime Library Exception) — из Debian 13 (trixie).
+Исходный код: https://sourceware.org/git/?p=glibc.git ; https://gcc.gnu.org/ ; https://github.com/KhronosGroup/Vulkan-Loader
 
 CUDA runtime и cuBLAS (NVIDIA Corporation) — проприетарные компоненты, распространяются
 по лицензии NVIDIA CUDA Toolkit EULA (разрешено распространение runtime-библиотек).

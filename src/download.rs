@@ -1,7 +1,7 @@
 //! Скачивание моделей с HuggingFace с докачкой и прогрессом.
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -103,7 +103,7 @@ pub fn download_model(
     Ok(())
 }
 
-fn part_path_for(path: &PathBuf) -> PathBuf {
+fn part_path_for(path: &Path) -> PathBuf {
     PathBuf::from(format!("{}.part", path.display()))
 }
 

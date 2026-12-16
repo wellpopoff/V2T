@@ -477,7 +477,7 @@
 
     .download-grid {
       display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
       gap: 18px;
       margin-bottom: 18px;
     }
@@ -624,10 +624,11 @@
             от Сбера на CPU. Аудио и результаты не покидают ваш компьютер.
           </p>
           <div class="actions">
-            <a class="btn primary" href="https://github.com/wellpopoff/V2T/releases/download/v0.1.0/V2T-Setup-0.1.0.exe">Скачать для Windows</a>
+            <a class="btn primary" href="https://github.com/wellpopoff/V2T/releases/download/v0.2.0/V2T-Setup-0.2.0-linux-x86_64.run">Скачать для Linux</a>
+            <a class="btn" href="https://github.com/wellpopoff/V2T/releases/download/v0.1.0/V2T-Setup-0.1.0.exe">Windows (0.1.0)</a>
             <a class="btn" href="#start">Быстрый старт</a>
           </div>
-          <p class="hint">Версия 0.1.0 · установщик — 802,7 МБ · Windows 10/11 x64 · <a href="https://github.com/wellpopoff/V2T/releases">все релизы</a></p>
+          <p class="hint">Версия 0.2.0 · Linux-установщик — 245,5 МБ (glibc ≥ 2.39) · Windows — 0.1.0, 802,7 МБ · <a href="https://github.com/wellpopoff/V2T/releases">все релизы</a></p>
           <div class="badges" aria-label="Ключевые особенности">
             <span>Без интернета</span>
             <span>Whisper + GigaAM</span>
@@ -878,9 +879,23 @@ v2t --selftest "video.mp4" --model large-v3 --formats srt --cpu</code></pre>
       <div class="wrap">
         <div class="section-head">
           <h2>Установка</h2>
-          <p>Готовый установщик для Windows или сборка из исходников для Windows, Linux и macOS.</p>
+          <p>Готовые установщики для Linux и Windows, а также сборка из исходников для macOS.</p>
         </div>
         <div class="download-grid">
+          <article class="download-card">
+            <h3>Linux x86_64</h3>
+            <p><code>V2T-Setup-0.2.0-linux-x86_64.run</code> · 245,5 МБ</p>
+            <p>
+              Графический установщик: выбор пути (по умолчанию <code>~/.local/opt/V2T</code>),
+              проверка требований, выбор моделей для загрузки (GigaAM-v4 RNN-T, Multilingual-v2,
+              Whisper). В комплекте: V2T (Vulkan + CPU для Whisper, ONNX Runtime для GigaAM),
+              статический FFmpeg, модель GigaAM-v4, библиотеки Vulkan/libstdc++/libgcc.
+            </p>
+            <p>Требуется glibc ≥ 2.39 (Ubuntu 24.04+, Debian 13+, Fedora 40+). Установка без root, консольный режим — <code>--text</code>.</p>
+            <div class="checksum"><span>SHA256</span><br>13e6ca70f3a36841478b01085a9b2e33322621fca7e3c341cf0bc08961c2d5c6</div>
+            <div class="spacer"></div>
+            <a class="btn primary" href="https://github.com/wellpopoff/V2T/releases/download/v0.2.0/V2T-Setup-0.2.0-linux-x86_64.run">Скачать установщик</a>
+          </article>
           <article class="download-card">
             <h3>Windows 10/11 x64</h3>
             <p><code>V2T-Setup-0.1.0.exe</code> · 802,7 МБ</p>
@@ -894,23 +909,22 @@ v2t --selftest "video.mp4" --model large-v3 --formats srt --cpu</code></pre>
             <a class="btn primary" href="https://github.com/wellpopoff/V2T/releases/download/v0.1.0/V2T-Setup-0.1.0.exe">Скачать установщик</a>
           </article>
           <article class="download-card">
-            <h3>Linux и macOS</h3>
-            <p>Сборка из исходников: CPU, CUDA, Vulkan для Linux и Metal для macOS.</p>
+            <h3>macOS и сборка из исходников</h3>
+            <p>Сборка из исходников для Windows, Linux и macOS: CPU, CUDA, Vulkan для Linux и Metal для macOS. Для macOS — сборка <code>.app</code>/<code>.dmg</code> (Metal + CPU), модели можно положить в <code>Contents/MacOS/models</code> или скачать в приложении.</p>
             <pre class="cmd"><code>git clone https://github.com/wellpopoff/V2T.git
 cd V2T
 cargo build --release
 ./target/release/v2t</code></pre>
             <div class="spacer"></div>
-            <a class="btn" href="https://github.com/wellpopoff/V2T/blob/main/BUILD.md">Инструкция по сборке</a>
+            <a class="btn" href="https://github.com/wellpopoff/V2T/blob/main/BUILD.md">Инструкция по сборке (Windows / Linux / macOS)</a>
           </article>
         </div>
         <p class="note">
-          <strong>Требуется Windows 10 или 11 (x64)</strong> для готового установщика.
-          GigaAM работает на CPU через ONNX Runtime, Whisper использует NVIDIA CUDA
-          или автоматически переходит на CPU. Исполняемый файл не подписан, поэтому
-          при первом запуске SmartScreen может показать предупреждение: выберите
-          «Подробнее» → «Выполнить в любом случае». Тихая установка:
-          <code>V2T-Setup-0.1.0.exe /S /D=C:\V2T</code>.
+          <strong>Linux:</strong> установщик <code>.run</code> требует glibc ≥ 2.39 и графическое окружение для окна установщика
+          (или запустите с <code>--text</code>). <strong>Windows:</strong> готовый установщик — версия 0.1.0
+          (<code>V2T-Setup-0.1.0.exe</code>), установка без прав администратора, тихая установка <code>/S /D=C:\V2T</code>;
+          сборка новой версии с выбором моделей в NSIS-мастере описана в <a href="https://github.com/wellpopoff/V2T/blob/main/BUILD.md#windows">BUILD.md</a>.
+          GigaAM работает на CPU через ONNX Runtime, Whisper использует NVIDIA CUDA/Vulkan или автоматически переходит на CPU.
         </p>
       </div>
     </section>

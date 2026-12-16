@@ -6,6 +6,7 @@ use serde_json::json;
 
 use crate::config::Config;
 use crate::engine::{Segment, TranscribeResult};
+use crate::paths;
 
 fn ms(seconds: f64) -> u64 {
     (seconds.max(0.0) * 1000.0).round() as u64
@@ -51,12 +52,18 @@ fn paragraphs(segments: &[Segment], gap: f64, max_chars: usize) -> Vec<String> {
     paras
 }
 
+fn save_error(path: &str, e: impl std::fmt::Display) -> String {
+    format!(
+        "Не удалось сохранить файл {path}: {e}. Проверьте права на запись или выберите другую папку для результатов в настройках."
+    )
+}
+
 pub fn write_txt(path: &str, segments: &[Segment]) -> Result<(), String> {
     let text = paragraphs(segments, 2.0, 700).join("\r\n\r\n");
     let body = format!("{}\r\n", text.trim());
     let mut bytes = vec![0xEF, 0xBB, 0xBF];
     bytes.extend_from_slice(body.as_bytes());
-    fs::write(path, bytes).map_err(|e| e.to_string())
+    fs::write(path, bytes).map_err(|e| save_error(path, e))
 }
 
 pub fn write_srt(path: &str, segments: &[Segment]) -> Result<(), String> {
@@ -70,7 +77,7 @@ pub fn write_srt(path: &str, segments: &[Segment]) -> Result<(), String> {
             seg.text.trim()
         ));
     }
-    fs::write(path, out.trim_end().to_string() + "\r\n").map_err(|e| e.to_string())
+    fs::write(path, out.trim_end().to_string() + "\r\n").map_err(|e| save_error(path, e))
 }
 
 pub fn write_vtt(path: &str, segments: &[Segment]) -> Result<(), String> {
@@ -83,7 +90,26 @@ pub fn write_vtt(path: &str, segments: &[Segment]) -> Result<(), String> {
             seg.text.trim()
         ));
     }
-    fs::write(path, out.trim_end().to_string() + "\r\n").map_err(|e| e.to_string())
+    fs::write(path, out.trim_end().to_string() + "\r\n").map_err(|e| save_error(path, e))
+}
+
+/// Проверяет, что в папку можно записать файл (без создания постоянных файлов).
+fn dir_writable(dir: &std::path::Path) -> bool {
+    if fs::create_dir_all(dir).is_err() {
+        return false;
+    }
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let probe = dir.join(format!(".v2t_write_test_{}_{}", std::process::id(), nanos));
+    match fs::OpenOptions::new().write(true).create_new(true).open(&probe) {
+        Ok(_) => {
+            let _ = fs::remove_file(&probe);
+            true
+        }
+        Err(_) => false,
+    }
 }
 
 fn now_iso() -> String {
@@ -118,15 +144,37 @@ pub fn write_all(
     cfg: &Config,
     log: &dyn Fn(&str),
 ) -> Result<Vec<String>, String> {
-    let out_dir = if cfg.output_mode == "folder" && !cfg.output_dir.is_empty() {
+    let requested_dir = if cfg.output_mode == "folder" && !cfg.output_dir.is_empty() {
         cfg.output_dir.clone()
     } else {
-        std::path::Path::new(source_file)
+        let parent = std::path::Path::new(source_file)
             .parent()
             .map(|p| p.to_string_lossy().to_string())
-            .unwrap_or_else(|| ".".into())
+            .unwrap_or_default();
+        // У относительного пути без каталога parent() возвращает пустую строку.
+        if parent.is_empty() {
+            ".".into()
+        } else {
+            parent
+        }
     };
-    fs::create_dir_all(&out_dir).map_err(|e| format!("Не удалось создать папку {out_dir}: {e}"))?;
+    let out_dir = if dir_writable(std::path::Path::new(&requested_dir)) {
+        requested_dir
+    } else {
+        // Нет прав на запись рядом с исходником или в выбранную папку —
+        // сохраняем в папку программы, чтобы не терять результат транскрибации.
+        let fallback = paths::output_dir();
+        if !dir_writable(&fallback) {
+            return Err(format!(
+                "Нет прав на запись в папку «{requested_dir}». Выберите другую папку для результатов в настройках."
+            ));
+        }
+        let fb = fallback.to_string_lossy().to_string();
+        log(&format!(
+            "Нет прав на запись в «{requested_dir}». Результаты сохраняются в «{fb}»."
+        ));
+        fb
+    };
     let base = std::path::Path::new(source_file)
         .file_stem()
         .map(|s| s.to_string_lossy().to_string())
@@ -164,7 +212,7 @@ pub fn write_all(
                 &path,
                 serde_json::to_string_pretty(&payload).unwrap_or_default(),
             )
-            .map_err(|e| e.to_string()),
+            .map_err(|e| save_error(&path, e)),
             _ => continue,
         };
         res?;

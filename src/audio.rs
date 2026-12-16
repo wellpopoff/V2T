@@ -10,6 +10,7 @@ use crate::paths;
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 
+#[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 pub const SAMPLE_RATE: usize = 16000;
 
@@ -130,6 +131,7 @@ pub fn probe(path: &str) -> FileInfo {
 }
 
 /// Декодирует файл в mono f32 16 кГц. Возвращает (сэмплы, длительность_сек).
+#[allow(clippy::chunks_exact_to_as_chunks)]
 pub fn decode_audio(path: &str, cancel: &AtomicBool) -> Result<(Vec<f32>, f64), String> {
     let mut cmd = Command::new(ffmpeg_path());
     cmd.args([
@@ -181,6 +183,7 @@ pub fn decode_audio(path: &str, cancel: &AtomicBool) -> Result<(Vec<f32>, f64), 
             Err(e) => {
                 let _ = child.kill();
                 let _ = child.wait();
+                let _ = stderr_thread.join();
                 return Err(format!("Ошибка чтения ffmpeg: {e}"));
             }
         };

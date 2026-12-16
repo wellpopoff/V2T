@@ -1,0 +1,518 @@
+#!/usr/bin/env bash
+# V2T — установщик для Linux (self-extracting .run)
+set -uo pipefail
+
+V2T_VERSION="__V2T_VERSION__"
+GLIBC_REQ="__GLIBC_REQ__"
+PAYLOAD_SHA256="__PAYLOAD_SHA256__"
+PAYLOAD_SIZE_BYTES=__PAYLOAD_SIZE_BYTES__
+UNPACKED_KB=__UNPACKED_KB__
+DEFAULT_DIR="${HOME:-/root}/.local/opt/V2T"
+
+TARGET_DIR=""
+ASSUME_YES=0
+CHECK_ONLY=0
+UNINSTALL=0
+FORCE_TEXT=0
+MODELS_ARG=""
+HAS_VULKAN=1
+ERRORS=0
+WARNINGS=0
+SELF="$0"
+if command -v readlink >/dev/null 2>&1; then
+    SELF="$(readlink -f -- "$0" 2>/dev/null || printf '%s' "$0")"
+fi
+
+info() { printf '==> %s\n' "$*"; }
+ok()   { printf '  [OK] %s\n' "$*"; }
+warn() { printf '  [!]  %s\n' "$*"; WARNINGS=$((WARNINGS + 1)); }
+err()  { printf '  [X]  %s\n' "$*" >&2; ERRORS=$((ERRORS + 1)); }
+die()  { printf 'ОШИБКА: %s\n' "$*" >&2; exit 1; }
+
+usage() {
+    cat <<EOF
+V2T ${V2T_VERSION} — установщик для Linux (x86_64)
+
+Использование:
+  $0 [опции]
+
+Опции:
+  --dir PATH     папка установки (по умолчанию ${DEFAULT_DIR})
+  --models LIST  дополнительные модели для скачивания через запятую
+                 (например: gigaam-v4-rnnt,small-q5_1)
+  --text         консольный режим вместо графического
+  -y, --yes      не задавать вопросов (консольный режим; путь из --dir или по умолчанию)
+  --check        только проверить требования, ничего не устанавливать
+  --uninstall    запустить удаление установленной копии
+  -h, --help     показать эту справку
+
+Установка выполняется от обычного пользователя и не требует root.
+При наличии графического окружения (DISPLAY/WAYLAND_DISPLAY) запускается
+графический установщик с выбором пути, проверкой требований и выбором моделей.
+В комплект входят: V2T (Vulkan + CPU для Whisper, ONNX Runtime для GigaAM),
+модель GigaAM-v4, статический ffmpeg, библиотеки Vulkan/libstdc++/libgcc,
+ярлык в меню приложений и команда v2t.
+EOF
+}
+
+expand_path() {
+    local p="$1"
+    case "$p" in
+        "~") p="${HOME:-/root}" ;;
+        "~/"*) p="${HOME:-/root}/${p#\~/}" ;;
+    esac
+    case "$p" in
+        /*) ;;
+        *) p="$PWD/$p" ;;
+    esac
+    printf '%s\n' "$p"
+}
+
+existing_parent() {
+    local p="$1"
+    while [ ! -d "$p" ]; do
+        local parent
+        parent="$(dirname -- "$p")"
+        if [ "$parent" = "$p" ]; then
+            break
+        fi
+        p="$parent"
+    done
+    printf '%s\n' "$p"
+}
+
+parse_args() {
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            -h|--help) usage; exit 0 ;;
+            -y|--yes) ASSUME_YES=1 ;;
+            --text|--no-gui) FORCE_TEXT=1 ;;
+            --check) CHECK_ONLY=1 ;;
+            --uninstall) UNINSTALL=1 ;;
+            --models)
+                shift
+                [ $# -gt 0 ] || die "Опция --models требует список моделей"
+                MODELS_ARG="$1"
+                ;;
+            --models=*) MODELS_ARG="${1#--models=}" ;;
+            --dir)
+                shift
+                [ $# -gt 0 ] || die "Опция --dir требует путь"
+                TARGET_DIR="$1"
+                ;;
+            --dir=*) TARGET_DIR="${1#--dir=}" ;;
+            *) die "Неизвестный аргумент: $1 (см. --help)" ;;
+        esac
+        shift
+    done
+}
+
+payload_line() {
+    awk '/^__ARCHIVE_BELOW__$/ { print NR + 1; exit }' "$SELF"
+}
+
+verify_payload() {
+    local line
+    line="$(payload_line)"
+    [ -n "$line" ] || die "Установщик повреждён: не найден встроенный архив"
+    info "Проверка целостности архива (SHA-256)…"
+    local actual
+    actual="$(tail -n +"$line" "$SELF" | sha256sum | awk '{print $1}')"
+    if [ "$actual" != "$PAYLOAD_SHA256" ]; then
+        die "Контрольная сумма архива не совпадает (ожидалось ${PAYLOAD_SHA256}, получено ${actual}). Скачайте установщик заново."
+    fi
+    ok "Контрольная сумма архива верна"
+}
+
+check_requirements() {
+    local target="$1"
+    info "Проверка требований…"
+
+    # ОС и архитектура
+    if [ "$(uname -s)" = "Linux" ]; then
+        ok "ОС: Linux"
+    else
+        err "Требуется Linux (сейчас $(uname -s))"
+    fi
+    if [ "$(uname -m)" = "x86_64" ]; then
+        ok "Архитектура: x86_64"
+    else
+        err "Требуется архитектура x86_64 (сейчас $(uname -m))"
+    fi
+
+    # Базовые утилиты
+    local missing=""
+    local tool
+    for tool in tar xz sha256sum awk tail head sort df dirname basename mktemp cp mv rm mkdir chmod readlink ls sed; do
+        if ! command -v "$tool" >/dev/null 2>&1; then
+            missing="$missing $tool"
+        fi
+    done
+    if [ -z "$missing" ]; then
+        ok "Базовые утилиты доступны"
+    else
+        err "Не найдены утилиты:${missing}"
+    fi
+
+    # glibc
+    local libc_ver=""
+    if command -v getconf >/dev/null 2>&1; then
+        libc_ver="$(getconf GNU_LIBC_VERSION 2>/dev/null | awk '{print $2}')"
+    fi
+    if [ -z "$libc_ver" ] && command -v ldd >/dev/null 2>&1; then
+        libc_ver="$(ldd --version 2>/dev/null | head -n 1 | awk '{print $NF}')"
+    fi
+    if [ -z "$libc_ver" ]; then
+        err "Не удалось определить версию glibc (нужен glibc >= ${GLIBC_REQ})"
+    else
+        local lower
+        lower="$(printf '%s\n%s\n' "$GLIBC_REQ" "$libc_ver" | sort -V | head -n 1)"
+        if [ "$lower" = "$GLIBC_REQ" ]; then
+            ok "glibc: ${libc_ver} (требуется >= ${GLIBC_REQ})"
+        else
+            err "Слишком старая glibc: ${libc_ver}, требуется >= ${GLIBC_REQ}"
+        fi
+    fi
+
+    # Права на запись и место на диске
+    local anc
+    anc="$(existing_parent "$target")"
+    if [ -w "$anc" ]; then
+        ok "Права на запись в: ${anc}"
+    else
+        err "Нет прав на запись в ${anc} (выберите другой путь или запустите от владельца каталога)"
+    fi
+    local free_kb
+    free_kb="$(df -Pk "$anc" 2>/dev/null | awk 'NR==2 {print $4}')"
+    local need_kb=$((UNPACKED_KB + 65536))
+    if [ -n "$free_kb" ] && [ "$free_kb" -ge "$need_kb" ] 2>/dev/null; then
+        ok "Свободное место: $((free_kb / 1024)) МБ (нужно ~$((need_kb / 1024)) МБ)"
+    else
+        err "Недостаточно места на диске в ${anc}: свободно ${free_kb:-?} КБ, нужно ~${need_kb} КБ"
+    fi
+
+    # Графическое окружение
+    if [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+        ok "Графическое окружение: ${WAYLAND_DISPLAY:+Wayland }${DISPLAY:+X11}"
+    else
+        warn "Не обнаружено графическое окружение (DISPLAY/WAYLAND_DISPLAY) — GUI не запустится, но CLI (--selftest) будет работать"
+    fi
+
+    # Vulkan ICD / GPU-драйвер
+    HAS_VULKAN=0
+    local d
+    for d in /usr/share/vulkan/icd.d /etc/vulkan/icd.d /usr/local/share/vulkan/icd.d "${XDG_DATA_HOME:-${HOME:-/root}/.local/share}/vulkan/icd.d"; do
+        if [ -d "$d" ] && ls "$d"/*.json >/dev/null 2>&1; then
+            HAS_VULKAN=1
+            break
+        fi
+    done
+    if [ "$HAS_VULKAN" -eq 1 ]; then
+        ok "Vulkan-драйвер (ICD) найден — Whisper будет работать на GPU (Vulkan)"
+    else
+        warn "Vulkan-драйвер (ICD) не найден — Whisper будет работать на CPU (в config.json будет use_gpu=false); GigaAM всегда CPU"
+    fi
+
+    verify_payload
+}
+
+show_gui_error() {
+    local msg="$1"
+    if [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+        if command -v kdialog >/dev/null 2>&1; then
+            kdialog --title "V2T — установка" --error "$msg" 2>/dev/null && return 0
+        fi
+        if command -v zenity >/dev/null 2>&1; then
+            zenity --error --title "V2T — установка" --text "$msg" 2>/dev/null && return 0
+        fi
+    fi
+    printf 'ОШИБКА: %s\n' "$msg" >&2
+}
+
+# Минимальная проверка перед запуском графического установщика (до него ещё нельзя
+# добраться, если не подходит glibc/архитектура или повреждён архив).
+preflight_gui() {
+    local errors=0 missing="" tool line ver lower
+    [ "$(uname -s)" = "Linux" ] || { printf 'Требуется Linux\n'; errors=$((errors + 1)); }
+    [ "$(uname -m)" = "x86_64" ] || { printf 'Требуется архитектура x86_64\n'; errors=$((errors + 1)); }
+    for tool in tar xz sha256sum awk tail head sort df dirname basename mktemp cp mv rm mkdir chmod readlink ls sed; do
+        command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"
+    done
+    [ -z "$missing" ] || { printf 'Не найдены утилиты:%s\n' "$missing"; errors=$((errors + 1)); }
+    ver=""
+    if command -v getconf >/dev/null 2>&1; then
+        ver="$(getconf GNU_LIBC_VERSION 2>/dev/null | awk '{print $2}')"
+    fi
+    if [ -z "$ver" ] && command -v ldd >/dev/null 2>&1; then
+        ver="$(ldd --version 2>/dev/null | head -n 1 | awk '{print $NF}')"
+    fi
+    if [ -z "$ver" ]; then
+        printf 'Не удалось определить версию glibc (нужна >= %s)\n' "$GLIBC_REQ"
+        errors=$((errors + 1))
+    else
+        lower="$(printf '%s\n%s\n' "$GLIBC_REQ" "$ver" | sort -V | head -n 1)"
+        if [ "$lower" != "$GLIBC_REQ" ]; then
+            printf 'Слишком старая glibc: %s (требуется >= %s)\n' "$ver" "$GLIBC_REQ"
+            errors=$((errors + 1))
+        fi
+    fi
+    if ! verify_payload >/dev/null 2>&1; then
+        printf 'Повреждён архив установщика (не совпадает SHA-256)\n'
+        errors=$((errors + 1))
+    fi
+    local tmp_base="${TMPDIR:-/tmp}"
+    local anc free_kb need_kb
+    anc="$(existing_parent "$tmp_base")"
+    free_kb="$(df -Pk "$anc" 2>/dev/null | awk 'NR==2 {print $4}')"
+    need_kb=$((UNPACKED_KB + 65536))
+    if [ -z "$free_kb" ] || [ "$free_kb" -lt "$need_kb" ] 2>/dev/null; then
+        printf 'Недостаточно места во временной папке %s (нужно ~%d МБ)\n' "$tmp_base" "$((need_kb / 1024))"
+        errors=$((errors + 1))
+    fi
+    [ "$errors" -eq 0 ]
+}
+
+choose_target() {
+    local raw
+    if [ -n "$TARGET_DIR" ]; then
+        raw="$(expand_path "$TARGET_DIR")"
+    elif [ "$ASSUME_YES" -eq 1 ]; then
+        raw="$DEFAULT_DIR"
+    else
+        if [ ! -t 0 ]; then
+            die "Нет интерактивного ввода. Запустите в терминале или используйте --yes --dir PATH"
+        fi
+        while :; do
+            printf 'Путь установки [%s]: ' "$DEFAULT_DIR"
+            IFS= read -r input || input=""
+            if [ -z "$input" ]; then
+                input="$DEFAULT_DIR"
+            fi
+            raw="$(expand_path "$input")"
+            if mkdir -p -- "$raw" 2>/dev/null && [ -w "$raw" ] && (umask 077; : > "$raw/.v2t_probe_$$") 2>/dev/null; then
+                rm -f -- "$raw/.v2t_probe_$$"
+                break
+            fi
+            rm -f -- "$raw/.v2t_probe_$$" 2>/dev/null || true
+            printf '  Не удалось создать или записать в «%s». Введите другой путь.\n' "$raw" >&2
+        done
+    fi
+
+    if ! mkdir -p -- "$raw" 2>/dev/null; then
+        die "Не удалось создать папку установки: ${raw}"
+    fi
+    local probe="$raw/.v2t_probe_$$"
+    if ! (umask 077; : > "$probe") 2>/dev/null; then
+        die "Нет прав на запись в папку установки: ${raw}"
+    fi
+    rm -f -- "$probe"
+    TARGET="$(cd -- "$raw" && pwd)" || die "Не удалось определить путь установки"
+}
+
+confirm_existing() {
+    if [ -z "$(ls -A "$TARGET" 2>/dev/null)" ]; then
+        return 0
+    fi
+    if [ "$ASSUME_YES" -eq 1 ]; then
+        if [ -f "$TARGET/v2t.bin" ]; then
+            info "Обновление существующей установки в ${TARGET} (config.json, logs/, output/ и скачанные модели сохраняются)"
+        fi
+        return 0
+    fi
+    local prompt="Папка ${TARGET} уже не пуста. Продолжить установку в неё?"
+    if [ -f "$TARGET/v2t.bin" ]; then
+        prompt="В ${TARGET} уже установлен V2T. Обновить установку? (config.json, logs/, output/ и скачанные модели сохранятся)"
+    fi
+    local ans
+    printf '%s [y/N]: ' "$prompt"
+    IFS= read -r ans || ans=""
+    case "$ans" in
+        y|Y|yes|YES|д|Д|да|Да|ДА) ;;
+        *) die "Установка отменена." ;;
+    esac
+}
+
+install_files() {
+    local line tmp
+    line="$(payload_line)"
+    tmp="$(mktemp -d "$TARGET/.v2t-stage.XXXXXX")" || die "Не удалось создать временную папку"
+    trap 'rm -rf -- "${tmp:-}"' EXIT
+
+    info "Распаковка компонентов…"
+    tail -n +"$line" "$SELF" | tar -xJf - -C "$tmp" || die "Ошибка распаковки архива"
+    rm -f -- "$tmp/__ARCHIVE_BELOW__" 2>/dev/null || true
+
+    # Сохраняем существующий config.json и настраиваем GPU для новой установки.
+    if [ -f "$TARGET/config.json" ]; then
+        rm -f -- "$tmp/config.json"
+    elif [ -f "$tmp/config.json" ] && [ "$HAS_VULKAN" -eq 0 ]; then
+        sed -i 's/"use_gpu"[[:space:]]*:[[:space:]]*true/"use_gpu": false/' "$tmp/config.json" 2>/dev/null || true
+    fi
+
+    cp -a -- "$tmp/." "$TARGET/" || die "Не удалось скопировать файлы в ${TARGET}"
+    chmod +x -- "$TARGET/v2t" "$TARGET/v2t.bin" "$TARGET/bin/ffmpeg" "$TARGET/uninstall.sh" 2>/dev/null || true
+    printf 'version=%s\n' "$V2T_VERSION" > "$TARGET/install.info"
+
+    # Ярлык в меню и иконка
+    local data_dir bin_dir menu_dir icon_dir
+    if [ "$(id -u)" -eq 0 ]; then
+        data_dir="/usr/share"
+        bin_dir="/usr/local/bin"
+    else
+        data_dir="${XDG_DATA_HOME:-${HOME:-/root}/.local/share}"
+        bin_dir="${HOME:-/root}/.local/bin"
+    fi
+    menu_dir="$data_dir/applications"
+    icon_dir="$data_dir/icons/hicolor/256x256/apps"
+    if mkdir -p -- "$menu_dir" "$icon_dir" "$bin_dir" 2>/dev/null; then
+        if [ -f "$TARGET/assets/v2t.png" ]; then
+            cp -f -- "$TARGET/assets/v2t.png" "$icon_dir/v2t.png" 2>/dev/null || warn "Не удалось скопировать иконку"
+        fi
+        local exec_esc
+        exec_esc="$(printf '%s' "$TARGET/v2t" | sed 's/\\/\\\\/g; s/"/\\"/g')"
+        cat > "$menu_dir/v2t.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=V2T
+GenericName=Speech to Text
+Comment=Офлайн-расшифровка видео и аудио в текст и субтитры
+Exec="${exec_esc}" %F
+Icon=v2t
+Terminal=false
+Categories=AudioVideo;Audio;Video;Utility;
+MimeType=video/mp4;video/x-matroska;video/webm;video/quicktime;audio/mpeg;audio/x-wav;audio/flac;audio/ogg;audio/mp4;
+StartupNotify=true
+EOF
+        ln -sfn -- "$TARGET/v2t" "$bin_dir/v2t" 2>/dev/null || warn "Не удалось создать симлинк ${bin_dir}/v2t"
+    else
+        warn "Не удалось создать ярлык в меню приложений (${menu_dir})"
+    fi
+    if command -v update-desktop-database >/dev/null 2>&1; then
+        update-desktop-database "$menu_dir" >/dev/null 2>&1 || true
+    fi
+    INSTALLED_BIN_DIR="$bin_dir"
+
+    rm -rf -- "$tmp"
+    tmp=""
+    trap - EXIT
+}
+
+parse_args "$@"
+
+if [ "$UNINSTALL" -eq 1 ]; then
+    if [ -n "$TARGET_DIR" ]; then
+        dir="$(expand_path "$TARGET_DIR")"
+    else
+        dir="$DEFAULT_DIR"
+    fi
+    [ -x "$dir/uninstall.sh" ] || die "Не найден ${dir}/uninstall.sh"
+    if [ "$ASSUME_YES" -eq 1 ]; then
+        exec "$dir/uninstall.sh" --yes
+    else
+        exec "$dir/uninstall.sh"
+    fi
+fi
+
+if [ "$CHECK_ONLY" -eq 1 ]; then
+    target="$(expand_path "${TARGET_DIR:-$DEFAULT_DIR}")"
+    check_requirements "$target"
+    if [ "$ERRORS" -gt 0 ]; then
+        printf '\nПроверка не пройдена: ошибок — %d, предупреждений — %d\n' "$ERRORS" "$WARNINGS" >&2
+        exit 1
+    fi
+    printf '\nПроверка пройдена (предупреждений: %d).\n' "$WARNINGS"
+    exit 0
+fi
+
+# Графический установщик по умолчанию при наличии дисплея.
+if [ "$FORCE_TEXT" -eq 0 ] && [ "$ASSUME_YES" -eq 0 ] && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+    if ! pre_out="$(preflight_gui 2>&1)"; then
+        show_gui_error "Проверка требований не пройдена:
+${pre_out}"
+        exit 1
+    fi
+    payload_line_no="$(payload_line)"
+    [ -n "$payload_line_no" ] || die "Установщик повреждён: не найден встроенный архив"
+    stage_dir="$(mktemp -d "${TMPDIR:-/tmp}/v2t-stage.XXXXXX")" || die "Не удалось создать временную папку"
+    trap 'rm -rf -- "${stage_dir:-}"' EXIT
+    if ! tail -n +"$payload_line_no" "$SELF" | tar -xJf - -C "$stage_dir"; then
+        show_gui_error "Не удалось распаковать компоненты установщика"
+        exit 1
+    fi
+    chmod +x -- "$stage_dir/v2t.bin" "$stage_dir/v2t" "$stage_dir/bin/ffmpeg" "$stage_dir/uninstall.sh" 2>/dev/null || true
+    prefill=""
+    if [ -n "$TARGET_DIR" ]; then
+        prefill="$(expand_path "$TARGET_DIR")"
+    fi
+    LD_LIBRARY_PATH="$stage_dir/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+        "$stage_dir/v2t.bin" --installer-gui "$stage_dir" "$V2T_VERSION" "$GLIBC_REQ" "$prefill"
+    gui_rc=$?
+    rm -rf -- "$stage_dir"
+    trap - EXIT
+    if [ "$gui_rc" -ne 0 ]; then
+        show_gui_error "Графический установщик завершился с ошибкой (код ${gui_rc})."
+    fi
+    exit "$gui_rc"
+fi
+
+TARGET=""
+choose_target
+confirm_existing
+check_requirements "$TARGET"
+if [ "$ERRORS" -gt 0 ]; then
+    die "Устраните проблемы из списка выше и запустите установщик снова."
+fi
+
+install_files
+
+if [ -n "$MODELS_ARG" ]; then
+    info "Загрузка выбранных моделей: ${MODELS_ARG}"
+    IFS=',' read -r -a _model_ids <<< "$MODELS_ARG"
+    model_failed=0
+    for _mid in "${_model_ids[@]}"; do
+        _mid="${_mid//[[:space:]]/}"
+        [ -z "$_mid" ] && continue
+        if ! "$TARGET/v2t" --download-model "$_mid"; then
+            warn "Не удалось скачать модель ${_mid}"
+            model_failed=1
+        fi
+    done
+    if [ "$model_failed" -ne 0 ]; then
+        printf 'Установка приложения завершена, но некоторые модели скачать не удалось — их можно скачать позже из интерфейса V2T.\n' >&2
+        exit 1
+    fi
+fi
+
+info "V2T ${V2T_VERSION} установлен в ${TARGET}"
+printf '\n'
+printf '  Запуск из терминала: %s\n' "$TARGET/v2t"
+if case ":${PATH:-}:" in *":${INSTALLED_BIN_DIR}:"*) true ;; *) false ;; esac; then
+    printf '  Команда в PATH:      v2t\n'
+else
+    printf '  Симлинк:             %s/v2t (добавьте %s в PATH)\n' "$INSTALLED_BIN_DIR" "$INSTALLED_BIN_DIR"
+fi
+printf '  Пункт меню:          V2T\n'
+printf '  В комплекте:         приложение, ffmpeg, модель GigaAM-v4\n'
+printf '  Другие модели:       скачиваются из интерфейса программы\n'
+if [ "$HAS_VULKAN" -eq 0 ]; then
+    printf '\nVulkan-драйвер не найден: Whisper настроен на CPU (use_gpu=false).\n'
+fi
+if [ "$WARNINGS" -gt 0 ]; then
+    printf 'Предупреждений при проверке: %d (подробности выше).\n' "$WARNINGS"
+fi
+printf '\nУдаление: %s/uninstall.sh\n' "$TARGET"
+
+if [ "$ASSUME_YES" -ne 1 ] && [ -t 0 ] && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+    printf '\nЗапустить V2T сейчас? [y/N]: '
+    IFS= read -r launch || launch=""
+    case "$launch" in
+        y|Y|yes|YES|д|Д|да|Да|ДА)
+            nohup "$TARGET/v2t" >/dev/null 2>&1 &
+            printf 'V2T запущен.\n'
+            ;;
+    esac
+fi
+
+exit 0
+__ARCHIVE_BELOW__

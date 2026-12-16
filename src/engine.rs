@@ -10,6 +10,26 @@ use whisper_rs::{
 use crate::config::Config;
 use crate::models::ModelSpec;
 
+/// Аппаратный GPU-бэкенд whisper.cpp, скомпилированный в эту сборку.
+/// Пустая строка — сборка только с CPU.
+pub fn gpu_backend() -> &'static str {
+    if cfg!(target_os = "windows") {
+        "CUDA"
+    } else if cfg!(target_os = "macos") {
+        "Metal"
+    } else if cfg!(feature = "cuda") {
+        "CUDA"
+    } else if cfg!(feature = "vulkan") {
+        "Vulkan"
+    } else {
+        ""
+    }
+}
+
+pub fn gpu_supported() -> bool {
+    !gpu_backend().is_empty()
+}
+
 #[derive(Clone, Debug)]
 pub struct Segment {
     pub start: f64,
@@ -76,26 +96,31 @@ impl WhisperEngine {
                 spec.id
             ));
         }
+        let backend = gpu_backend();
+        let want_gpu = use_gpu && gpu_supported();
         log(&format!(
             "Загрузка модели {} ({})…",
             spec.id,
-            if use_gpu { "cuda" } else { "cpu" }
+            if want_gpu { backend } else { "CPU" }
         ));
         let started = Instant::now();
         let mut cparams = WhisperContextParameters::default();
-        cparams.use_gpu(use_gpu);
+        cparams.use_gpu(want_gpu);
         cparams.flash_attn(flash_attn);
         let (ctx, device) = match WhisperContext::new_with_params(&model_path, cparams) {
-            Ok(ctx) => (ctx, if use_gpu { "cuda".to_string() } else { "cpu".to_string() }),
-            Err(e) if use_gpu => {
-                log(&format!("Не удалось запустить CUDA: {e}"));
+            Ok(ctx) => (
+                ctx,
+                if want_gpu { backend.to_string() } else { "CPU".to_string() },
+            ),
+            Err(e) if want_gpu => {
+                log(&format!("Не удалось запустить GPU ({backend}): {e}"));
                 log("Переключаюсь на CPU. Транскрибация будет медленной.");
                 let mut cp = WhisperContextParameters::default();
                 cp.use_gpu(false);
                 cp.flash_attn(flash_attn);
                 let ctx = WhisperContext::new_with_params(&model_path, cp)
                     .map_err(|e2| format!("Не удалось загрузить модель: {e2}"))?;
-                (ctx, "cpu".to_string())
+                (ctx, "CPU".to_string())
             }
             Err(e) => return Err(format!("Не удалось загрузить модель: {e}")),
         };
@@ -115,6 +140,7 @@ impl WhisperEngine {
     }
 
     /// Запускает транскрибацию. Прогресс — проценты 0..=100 (общий по аудио).
+    #[allow(clippy::too_many_arguments)]
     pub fn transcribe(
         &self,
         spec: &ModelSpec,

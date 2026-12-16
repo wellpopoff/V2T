@@ -85,13 +85,67 @@ fn bold(text: &str, size: f32, color: Color32) -> RichText {
     RichText::new(text).font(bold_font(size)).color(color)
 }
 
+type FontSet = (Option<Vec<u8>>, Option<Vec<u8>>, Option<Vec<u8>>);
+
+fn first_font(candidates: &[&str]) -> Option<Vec<u8>> {
+    candidates
+        .iter()
+        .find_map(|path| std::fs::read(path).ok())
+}
+
 fn setup_fonts(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
-    let mut add_font = |name: &str, path: &str, family: egui::FontFamily| {
-        if let Ok(bytes) = std::fs::read(path) {
-            fonts
-                .font_data
-                .insert(name.to_string(), Arc::new(egui::FontData::from_owned(bytes)));
+
+    #[cfg(target_os = "windows")]
+    let (regular, bold, mono): FontSet = (
+        std::fs::read(r"C:\Windows\Fonts\segoeui.ttf").ok(),
+        std::fs::read(r"C:\Windows\Fonts\segoeuib.ttf").ok(),
+        std::fs::read(r"C:\Windows\Fonts\consola.ttf").ok(),
+    );
+
+    #[cfg(not(target_os = "windows"))]
+    let (regular, bold, mono): FontSet = (
+        first_font(&[
+            // Fedora / RHEL
+            "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf",
+            "/usr/share/fonts/google-noto/NotoSans-Regular.ttf",
+            "/usr/share/fonts/noto/NotoSans-Regular.ttf",
+            // Debian / Ubuntu
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+            // Arch
+            "/usr/share/fonts/TTF/DejaVuSans.ttf",
+            // macOS
+            "/System/Library/Fonts/Supplemental/Arial.ttf",
+            "/System/Library/Fonts/Helvetica.ttc",
+        ]),
+        first_font(&[
+            "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans-Bold.ttf",
+            "/usr/share/fonts/google-noto/NotoSans-Bold.ttf",
+            "/usr/share/fonts/noto/NotoSans-Bold.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+            "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+            "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
+            "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+        ]),
+        first_font(&[
+            "/usr/share/fonts/dejavu-sans-mono-fonts/DejaVuSansMono.ttf",
+            "/usr/share/fonts/google-noto/NotoSansMono-Regular.ttf",
+            "/usr/share/fonts/noto/NotoSansMono-Regular.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf",
+            "/usr/share/fonts/TTF/DejaVuSansMono.ttf",
+            "/System/Library/Fonts/Supplemental/Courier New.ttf",
+        ]),
+    );
+
+    let mut add_font = |name: &str, bytes: Vec<u8>, family: Option<egui::FontFamily>| {
+        fonts
+            .font_data
+            .insert(name.to_string(), Arc::new(egui::FontData::from_owned(bytes)));
+        if let Some(family) = family {
             fonts
                 .families
                 .entry(family)
@@ -99,15 +153,25 @@ fn setup_fonts(ctx: &egui::Context) {
                 .insert(0, name.to_string());
         }
     };
-    add_font("segoe", r"C:\Windows\Fonts\segoeui.ttf", FontFamily::Proportional);
-    add_font("consolas", r"C:\Windows\Fonts\consola.ttf", FontFamily::Monospace);
-    if let Ok(bytes) = std::fs::read(r"C:\Windows\Fonts\segoeuib.ttf") {
-        fonts
-            .font_data
-            .insert("segoeb".to_string(), Arc::new(egui::FontData::from_owned(bytes)));
-        fonts
-            .families
-            .insert(bold_family(), vec!["segoeb".to_string(), "segoe".to_string()]);
+
+    if let Some(bytes) = regular {
+        add_font("regular", bytes, Some(FontFamily::Proportional));
+    }
+    if let Some(bytes) = mono {
+        add_font("mono", bytes, Some(FontFamily::Monospace));
+    }
+    if let Some(bytes) = bold {
+        add_font("bold_face", bytes, None);
+        let regular_name = if fonts.font_data.contains_key("regular") {
+            Some("regular".to_string())
+        } else {
+            None
+        };
+        let mut chain = vec!["bold_face".to_string()];
+        if let Some(r) = regular_name {
+            chain.push(r);
+        }
+        fonts.families.insert(bold_family(), chain);
     } else {
         let base = fonts
             .families
@@ -417,8 +481,12 @@ impl V2tApp {
         ));
         if audio::ffmpeg_available() {
             app.append_log(&format!("ffmpeg: {}", audio::ffmpeg_path().display()));
-        } else {
+        } else if cfg!(windows) {
             app.append_log("ВНИМАНИЕ: ffmpeg не найден (bin\\ffmpeg.exe).");
+        } else {
+            app.append_log(
+                "ВНИМАНИЕ: ffmpeg не найден (установите в PATH или положите в bin/ffmpeg).",
+            );
         }
         if !cfg.last_input_dir.is_empty() && !Path::new(&cfg.last_input_dir).is_dir() {
             app.cfg.last_input_dir.clear();
@@ -559,10 +627,12 @@ impl V2tApp {
             return;
         }
         if !audio::ffmpeg_available() {
-            self.set_dialog(
-                "ffmpeg не найден",
-                "Не найден bin\\ffmpeg.exe. Запустите bootstrap.ps1 или start.bat, чтобы скачать ffmpeg.".into(),
-            );
+            let text = if cfg!(windows) {
+                "Не найден bin\\ffmpeg.exe. Запустите bootstrap.ps1 или start.bat, чтобы скачать ffmpeg."
+            } else {
+                "ffmpeg не найден. Установите ffmpeg в PATH или положите исполняемый файл в bin/ffmpeg."
+            };
+            self.set_dialog("ffmpeg не найден", text.into());
             return;
         }
         self.cfg.save();
@@ -577,6 +647,7 @@ impl V2tApp {
         self.stage = "Подготовка…".into();
         self.detail.clear();
         self.preview.clear();
+        self.last_outputs.clear();
         self.tab = 0;
         self.append_log(&format!(
             "=== Старт: {}",
@@ -710,7 +781,17 @@ impl V2tApp {
                         ));
                     }
                     None => {
-                        self.append_log("nvidia-smi не найден: Whisper будет работать на CPU.");
+                        let backend = crate::engine::gpu_backend();
+                        let is_linux = cfg!(all(unix, not(target_os = "macos")));
+                        if !backend.is_empty() && is_linux {
+                            self.append_log(&format!(
+                                "nvidia-smi не найден; Whisper использует GPU через {backend} (CPU можно выбрать в настройках)."
+                            ));
+                        } else if backend.is_empty() {
+                            self.append_log("GPU-бэкенд не собран: Whisper работает на CPU.");
+                        } else {
+                            self.append_log("nvidia-smi не найден: Whisper будет работать на CPU.");
+                        }
                     }
                 }
                 self.gpu = info;
@@ -733,7 +814,11 @@ impl V2tApp {
                     .unwrap_or("Неизвестная ошибка")
                     .to_string();
                 let low = msg.to_lowercase();
-                let hint = if low.contains("out of memory") || low.contains("cuda") {
+                let hint = if low.contains("out of memory")
+                    || low.contains("cuda")
+                    || low.contains("vulkan")
+                    || low.contains("gpu")
+                {
                     "\n\nСовет: выключите GPU в дополнительных настройках, выберите модель меньше (q5_0 / medium) или закройте другие GPU-приложения."
                 } else {
                     ""
@@ -745,7 +830,7 @@ impl V2tApp {
                 self.progress = Some(0.0);
                 self.stage = "Отменено".into();
                 self.detail.clear();
-                self.append_log("Транскрибация отменена.");
+                self.append_log("Операция отменена.");
             }
             Event::ModelDone(id) => {
                 self.busy = false;
@@ -825,30 +910,37 @@ impl V2tApp {
                 );
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let backend = crate::engine::gpu_backend();
+                let green_bg = Color32::from_rgba_unmultiplied(34, 197, 94, 26);
+                let is_whisper = self.selected_spec().engine == EngineKind::Whisper;
+                let gpu_active = self.use_gpu && !backend.is_empty() && is_whisper;
                 let (text, color, bg) = if !self.gpu_done {
                     ("Проверка GPU…".to_string(), MUTED, PANEL2)
+                } else if !gpu_active {
+                    ("CPU-режим".to_string(), MUTED, PANEL2)
                 } else if let Some(g) = &self.gpu {
                     (
                         format!(
-                            "{} · CUDA · {:.0} ГБ",
+                            "{} · {} · {:.0} ГБ",
                             g.name.replace("NVIDIA ", "").replace("GeForce ", ""),
+                            backend,
                             g.vram_mb as f64 / 1024.0
                         ),
                         ACCENT,
-                        Color32::from_rgba_unmultiplied(34, 197, 94, 26),
+                        green_bg,
                     )
                 } else if cfg!(target_os = "macos") {
                     (
                         if cfg!(target_arch = "aarch64") {
                             "Apple Silicon · Metal".to_string()
                         } else {
-                            "macOS · Metal/CPU".to_string()
+                            "macOS · Metal".to_string()
                         },
                         ACCENT,
-                        Color32::from_rgba_unmultiplied(34, 197, 94, 26),
+                        green_bg,
                     )
                 } else {
-                    ("CPU-режим".to_string(), MUTED, PANEL2)
+                    (format!("{} · GPU", backend), ACCENT, green_bg)
                 };
                 pill(ui, &text, color, bg);
                 pill(
@@ -892,7 +984,7 @@ impl V2tApp {
             ui.add_space(4.0);
             ui.horizontal(|ui| {
                 let enabled = !self.busy;
-                let entry_w = (ui.available_width() - 86.0).max(120.0);
+                let entry_w = (ui.available_width() - 96.0).max(120.0);
                 ui.add_enabled(
                     enabled,
                     egui::TextEdit::singleline(&mut self.file_path)
@@ -983,13 +1075,40 @@ impl V2tApp {
     fn ui_settings_card(&mut self, ui: &mut egui::Ui) {
         card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
-            section_title(ui, "ПАРАМЕТРЫ");
-            ui.add_space(2.0);
             let spec = self.selected_spec();
             let supports_translate = spec.supports_translate;
             let is_whisper = spec.engine == EngineKind::Whisper;
             let is_gigaam = spec.engine == EngineKind::GigaAm;
             let busy = self.busy;
+
+            let backend = crate::engine::gpu_backend();
+            let gpu_supported = crate::engine::gpu_supported();
+            let gpu_available = gpu_supported && is_whisper && !busy;
+            let gpu_selected = self.use_gpu && gpu_supported && is_whisper;
+            ui.horizontal(|ui| {
+                section_title(ui, "ПАРАМЕТРЫ");
+                ui.add_space(6.0);
+                let gpu_text = if gpu_supported {
+                    format!("GPU ({backend})")
+                } else {
+                    "GPU (недоступен)".to_string()
+                };
+                let gpu_hint = if !is_whisper {
+                    "GigaAM работает только на CPU"
+                } else {
+                    "Сборка без GPU-бэкенда (только CPU)"
+                };
+                let gpu_resp = chip_button(ui, "CPU", !gpu_selected, !busy);
+                if gpu_resp.clicked() {
+                    self.use_gpu = false;
+                }
+                let gpu_resp = chip_button(ui, &gpu_text, gpu_selected, gpu_available)
+                    .on_disabled_hover_text(gpu_hint);
+                if gpu_resp.clicked() {
+                    self.use_gpu = true;
+                }
+            });
+            ui.add_space(2.0);
             let langs: Vec<(&str, &str)> = LANGUAGES
                 .iter()
                 .filter(|(code, _)| spec.languages.contains(code))
@@ -1080,14 +1199,15 @@ impl V2tApp {
             });
             let folder_mode = self.output_mode == "folder" && !busy;
             ui.horizontal(|ui| {
-                let w = (ui.available_width() - 44.0).max(100.0);
+                // Ширина поля с учётом рамки TextEdit (8 px), отступа (8 px) и кнопки (44 px).
+                let w = (ui.available_width() - 62.0).max(100.0);
                 ui.add_enabled(
                     folder_mode,
                     egui::TextEdit::singleline(&mut self.output_dir)
                         .hint_text("Папка для результатов")
                         .desired_width(w),
                 );
-                if soft_button(ui, "…", folder_mode, Some(36.0), 32.0).clicked() {
+                if soft_button(ui, "…", folder_mode, Some(44.0), 32.0).clicked() {
                     self.choose_output_dir();
                 }
             });
@@ -1117,12 +1237,6 @@ impl V2tApp {
                     });
                     ui.add_space(4.0);
                     ui.label(RichText::new("Whisper").size(11.0).color(MUTED));
-                    checkbox(
-                        ui,
-                        &mut self.use_gpu,
-                        "Использовать GPU (CUDA)",
-                        !busy && is_whisper,
-                    );
                     checkbox(
                         ui,
                         &mut self.flash_attn,
@@ -1386,10 +1500,19 @@ impl V2tApp {
     }
 
     fn ui_footer(&self, ui: &mut egui::Ui) {
+        let gpu = crate::engine::gpu_backend();
+        let whisper_backend = if gpu.is_empty() {
+            "CPU".to_string()
+        } else {
+            format!("{gpu}·CPU")
+        };
         ui.label(
-            RichText::new("V2T 0.1 · whisper.cpp CUDA · GigaAM ONNX Runtime · всё хранится в папке программы")
-                .size(11.0)
-                .color(MUTED),
+            RichText::new(format!(
+                "V2T {} · whisper.cpp {whisper_backend} · GigaAM ONNX Runtime · всё хранится в папке программы",
+                env!("CARGO_PKG_VERSION")
+            ))
+            .size(11.0)
+            .color(MUTED),
         );
     }
 
