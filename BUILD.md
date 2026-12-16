@@ -68,7 +68,7 @@ python -m pip install --target tools\cuda13 nvidia-cuda-nvcc nvidia-cuda-runtime
 .\make_installer.bat
 ```
 
-Скрипт `installer\build_installer.ps1` проверит обязательные файлы (`v2t.exe`, DLL, `bin\ffmpeg.exe`, `models\gigaam-v4\...`, `models\ggml-silero-v5.1.2.bin`, `models\ggml-small-q5_1.bin`, `config.json`, `README.md`, `THIRD_PARTY_NOTICES.txt`, иконки), скачает при необходимости NSIS 3.10 и соберёт **`dist\V2T-Setup-<версия>.exe`** (версия берётся из `!define APP_VERSION` в `installer\V2T.nsi`, сейчас `0.2.0`).
+Скрипт `installer\build_installer.ps1` проверит обязательные файлы (`v2t.exe`, DLL, `bin\ffmpeg.exe`, `models\gigaam-v4\...`, `models\ggml-silero-v5.1.2.bin`, `models\ggml-small-q5_1.bin`, `config.json`, `README.md`, `THIRD_PARTY_NOTICES.txt`, иконки), скачает при необходимости NSIS 3.10 и соберёт **`dist\V2T-Setup-<версия>.exe`** (версия берётся из `!define APP_VERSION` в `installer\V2T.nsi`, сейчас `0.3.0`).
 
 Мастер установки содержит страницы приветствия, **выбора папки установки** (`MUI_PAGE_DIRECTORY`) и **выбора компонентов/моделей** (`MUI_PAGE_COMPONENTS`), ярлыки в меню «Пуск» и на рабочем столе, деинсталлятор и тихую установку `/S /D=C:\V2T`.
 
@@ -184,7 +184,7 @@ cargo build --release --features vulkan
 ./make_installer_linux.sh --build
 # при медленном deb.debian.org можно указать зеркало:
 V2T_APT_MIRROR=http://mirror.yandex.ru ./make_installer_linux.sh --build
-# результат: dist/V2T-Setup-0.2.0-linux-x86_64.run
+# результат: dist/V2T-Setup-0.3.0-linux-x86_64.run
 ```
 
 Только пересобрать `.run` из уже готовых компонентов (`tools/linux/v2t.bin`, `tools/linux/libs/`, `tools/linux/ffmpeg`):
@@ -197,7 +197,7 @@ V2T_APT_MIRROR=http://mirror.yandex.ru ./make_installer_linux.sh --build
 - `installer/linux/build_run.sh` — сборка staging-каталога, `tar.xz`, расчёт требуемой glibc и SHA-256, генерация `.run`; при отсутствии `tools/linux/ffmpeg` скачивает статический ffmpeg (John Van Sickle).
 - `installer/linux/installer.sh.in` — шаблон скрипта установщика (preflight, GUI/текстовый режимы, `--models`), `installer/linux/uninstall.sh` — деинсталлятор.
 - `src/installer_gui.rs` — графический установщик (egui): проверки, выбор пути/моделей, копирование и загрузка моделей в фоновом потоке; компилируется только на Linux.
-- Проверка установщика: `./dist/V2T-Setup-0.2.0-linux-x86_64.run --check`, графический запуск `./dist/V2T-Setup-0.2.0-linux-x86_64.run`, консольный `--text`/`--yes --dir /tmp/v2t-test --models tiny`, удаление `uninstall.sh --yes`.
+- Проверка установщика: `./dist/V2T-Setup-0.3.0-linux-x86_64.run --check`, графический запуск `./dist/V2T-Setup-0.3.0-linux-x86_64.run`, консольный `--text`/`--yes --dir /tmp/v2t-test --models tiny`, удаление `uninstall.sh --yes`.
 
 ## macOS
 
@@ -290,8 +290,8 @@ iconutil -c icns icon.iconset -o "$APP/Contents/Resources/v2t.icns"
   <key>CFBundleName</key><string>V2T</string>
   <key>CFBundleDisplayName</key><string>V2T</string>
   <key>CFBundleIdentifier</key><string>io.github.wellpopoff.v2t</string>
-  <key>CFBundleVersion</key><string>0.2.0</string>
-  <key>CFBundleShortVersionString</key><string>0.2.0</string>
+  <key>CFBundleVersion</key><string>0.3.0</string>
+  <key>CFBundleShortVersionString</key><string>0.3.0</string>
   <key>CFBundleExecutable</key><string>v2t</string>
   <key>CFBundleIconFile</key><string>v2t.icns</string>
   <key>CFBundlePackageType</key><string>APPL</string>
@@ -309,9 +309,9 @@ xattr -cr "$APP"   # снять карантин после сборки/коп�
 ### Шаг 3. Сборка DMG
 
 ```bash
-hdiutil create -volname "V2T 0.2.0" -srcfolder "$APP" -ov -format UDZO \
-  "dist/V2T-Setup-0.2.0-macos-$(uname -m).dmg"
-shasum -a 256 "dist/V2T-Setup-0.2.0-macos-$(uname -m).dmg" | tee "dist/V2T-Setup-0.2.0-macos-$(uname -m).dmg.sha256"
+hdiutil create -volname "V2T 0.3.0" -srcfolder "$APP" -ov -format UDZO \
+  "dist/V2T-Setup-0.3.0-macos-$(uname -m).dmg"
+shasum -a 256 "dist/V2T-Setup-0.3.0-macos-$(uname -m).dmg" | tee "dist/V2T-Setup-0.3.0-macos-$(uname -m).dmg.sha256"
 ```
 Либо `brew install create-dmg` и `create-dmg ... dist/V2T.app dist/`. Для распространения в интернете подпишите и нотаризуйте (`codesign --sign "Developer ID Application: ..."`, `xcrun notarytool submit`, `xcrun stapler staple "$APP"`).
 

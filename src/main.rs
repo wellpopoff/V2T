@@ -11,6 +11,7 @@ mod models;
 mod paths;
 mod subtitles;
 mod ui;
+mod update;
 mod worker;
 #[cfg(target_os = "linux")]
 mod installer_gui;
@@ -106,7 +107,9 @@ fn print_usage() {
            v2t                           запустить графический интерфейс\n\
            v2t --selftest FILE [--model ID] [--language CODE] [--formats txt,srt]\n\
                [--json-out FILE] [--cpu] [--verbose]\n\
-           v2t --download-model ID       скачать модель в models/ (--verbose для прогресса)\n"
+           v2t --download-model ID       скачать модель в models/ (--verbose для прогресса)\n\
+           v2t --check-updates           проверить обновления на GitHub Releases\n\
+           v2t --update                  скачать и установить доступное обновление\n"
     );
 }
 
@@ -340,6 +343,8 @@ fn main() {
     }
     let mut selftest: Option<String> = None;
     let mut download_model_arg: Option<String> = None;
+    let mut check_updates_flag = false;
+    let mut update_flag = false;
     let mut model_arg: Option<String> = None;
     let mut language_arg: Option<String> = None;
     let mut formats_arg: Option<String> = None;
@@ -384,6 +389,8 @@ fn main() {
                     std::process::exit(2);
                 }
             }
+            "--check-updates" => check_updates_flag = true,
+            "--update" => update_flag = true,
             "--verbose" => verbose = true,
             "--cpu" => use_gpu = false,
             "--help" | "-h" => {
@@ -404,6 +411,91 @@ fn main() {
 
     if let Some(id) = download_model_arg {
         std::process::exit(run_download_model(&id, verbose));
+    }
+
+    if check_updates_flag || update_flag {
+        match update::check_latest() {
+            Ok(outcome) => {
+                println!("Текущая версия: {}", env!("CARGO_PKG_VERSION"));
+                if let Some(info) = outcome.info {
+                    if check_updates_flag {
+                        println!(
+                            "Доступно обновление: {} ({}, {:.1} МБ)",
+                            info.version,
+                            info.asset_name,
+                            info.asset_size as f64 / (1024.0 * 1024.0)
+                        );
+                        std::process::exit(0);
+                    }
+                    println!("Скачивание обновления V2T {}…", info.version);
+                    let cancel = AtomicBool::new(false);
+                    let dest = std::env::temp_dir().join(&info.asset_name);
+                    let progress = |done: u64, total: u64| {
+                        if verbose {
+                            let frac = if total > 0 {
+                                done as f64 / total as f64
+                            } else {
+                                0.0
+                            };
+                            print!(
+                                "\r  обновление: {:5.1}%  ({} / {})",
+                                frac * 100.0,
+                                download::human_size(done),
+                                download::human_size(total)
+                            );
+                            let _ = std::io::stdout().flush();
+                        }
+                    };
+                    if let Err(e) =
+                        update::download_update_verified(&info, &dest, &progress, &cancel)
+                    {
+                        println!();
+                        eprintln!("Ошибка загрузки обновления: {e}");
+                        std::process::exit(1);
+                    }
+                    println!();
+                    let log = |msg: &str| println!("{msg}");
+                    match update::apply_update(&dest, &paths::base_dir(), &log) {
+                        Ok(result) => {
+                            let msg = match result {
+                                update::ApplyResult::Restarted(m)
+                                | update::ApplyResult::ExitForUpdate(m)
+                                | update::ApplyResult::OpenedInstaller(m) => m,
+                            };
+                            println!("{msg}");
+                            std::process::exit(0);
+                        }
+                        Err(e) => {
+                            eprintln!("Ошибка установки обновления: {e}");
+                            std::process::exit(1);
+                        }
+                    }
+                } else if outcome.newer {
+                    println!(
+                        "Вышла версия V2T {}, но в релизе нет установщика для вашей платформы: {}",
+                        outcome.latest_version, outcome.release_url
+                    );
+                    std::process::exit(0);
+                } else if update::version_gt(env!("CARGO_PKG_VERSION"), &outcome.latest_version) {
+                    println!(
+                        "Установлена версия {} — новее последнего релиза на GitHub ({}).",
+                        env!("CARGO_PKG_VERSION"),
+                        outcome.latest_version
+                    );
+                    std::process::exit(0);
+                } else {
+                    println!(
+                        "Установлена последняя версия (последний релиз: {}).",
+                        outcome.latest_version
+                    );
+                    std::process::exit(0);
+                }
+            }
+            Err(e) => {
+                eprintln!("Ошибка проверки обновлений: {e}");
+                std::process::exit(1);
+            }
+        }
     }
 
     if let Some(file) = selftest {

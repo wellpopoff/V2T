@@ -349,7 +349,9 @@ install_files() {
         sed -i 's/"use_gpu"[[:space:]]*:[[:space:]]*true/"use_gpu": false/' "$tmp/config.json" 2>/dev/null || true
     fi
 
-    cp -a -- "$tmp/." "$TARGET/" || die "Не удалось скопировать файлы в ${TARGET}"
+    # --remove-destination: заменить (unlink+create) даже запущенный бинарник,
+    # иначе на Linux возможна ошибка "Text file busy" при самообновлении.
+    cp -a --remove-destination -- "$tmp/." "$TARGET/" || die "Не удалось скопировать файлы в ${TARGET}"
     chmod +x -- "$TARGET/v2t" "$TARGET/v2t.bin" "$TARGET/bin/ffmpeg" "$TARGET/uninstall.sh" 2>/dev/null || true
     printf 'version=%s\n' "$V2T_VERSION" > "$TARGET/install.info"
 
