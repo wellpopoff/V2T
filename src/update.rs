@@ -493,31 +493,94 @@ pub fn download_update_verified(
     fs::rename(&part, dest)
         .map_err(|e| format!("Не удалось сохранить обновление {}: {e}", dest.display()))?;
 
-    // Проверка SHA-256 (из digest релиза или из ассета .sha256)
-    let mut expected = info.sha256.clone();
+    // Проверка SHA-256 обязательна: digest из API релиза или ассет .sha256.
+    let mut expected = info
+        .sha256
+        .as_deref()
+        .map(|s| s.trim().to_string())
+        .filter(|s| is_sha256_hex(s));
+    let mut checksum_error: Option<String> = None;
     if expected.is_none() {
-        if let Some(url) = &info.sha256_url {
-            if let Ok(resp) = client.get(url).timeout(Duration::from_secs(20)).send() {
-                if let Ok(text) = resp.text() {
-                    if let Some(tok) = text.split_whitespace().next() {
-                        if tok.len() == 64 && tok.chars().all(|c| c.is_ascii_hexdigit()) {
+        match &info.sha256_url {
+            Some(url) => match client.get(url).timeout(Duration::from_secs(20)).send() {
+                Ok(resp) if resp.status().is_success() => match resp.text() {
+                    Ok(text) => {
+                        if let Some(tok) = text.split_whitespace().next().filter(|t| is_sha256_hex(t)) {
                             expected = Some(tok.to_string());
+                        } else {
+                            checksum_error = Some(format!(
+                                "файл {} не содержит корректный SHA-256",
+                                url
+                            ));
                         }
                     }
+                    Err(e) => {
+                        checksum_error = Some(format!("не удалось прочитать {}: {e}", url));
+                    }
+                },
+                Ok(resp) => {
+                    checksum_error = Some(format!(
+                        "не удалось скачать {}: HTTP {}",
+                        url,
+                        resp.status().as_u16()
+                    ));
                 }
+                Err(e) => {
+                    checksum_error = Some(format!("не удалось скачать {}: {e}", url));
+                }
+            },
+            None => {
+                checksum_error =
+                    Some("в релизе отсутствует digest и ассет .sha256".to_string());
             }
         }
     }
-    if let Some(exp) = expected {
-        let actual = sha256_file_hex(dest)?;
-        if !actual.eq_ignore_ascii_case(&exp) {
+    let Some(exp) = expected else {
+        let _ = fs::remove_file(dest);
+        return Err(format!(
+            "Не удалось проверить контрольную сумму обновления: {}",
+            checksum_error.unwrap_or_else(|| "SHA-256 отсутствует".into())
+        ));
+    };
+    let actual = match sha256_file_hex(dest) {
+        Ok(v) => v,
+        Err(e) => {
             let _ = fs::remove_file(dest);
-            return Err(format!(
-                "Контрольная сумма обновления не совпадает (ожидалось {exp}, получено {actual})"
-            ));
+            return Err(e);
         }
+    };
+    if !actual.eq_ignore_ascii_case(&exp) {
+        let _ = fs::remove_file(dest);
+        return Err(format!(
+            "Контрольная сумма обновления не совпадает (ожидалось {exp}, получено {actual})"
+        ));
     }
     Ok(())
+}
+
+fn is_sha256_hex(s: &str) -> bool {
+    s.len() == 64 && s.chars().all(|c| c.is_ascii_hexdigit())
+}
+
+#[cfg(windows)]
+fn batch_escape_quoted(s: &str) -> String {
+    s.replace('%', "%%")
+}
+
+#[cfg(windows)]
+fn batch_escape_unquoted(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 8);
+    for ch in s.chars() {
+        match ch {
+            '%' => out.push_str("%%"),
+            '^' | '&' | '|' | '<' | '>' | '(' | ')' => {
+                out.push('^');
+                out.push(ch);
+            }
+            _ => out.push(ch),
+        }
+    }
+    out
 }
 
 pub fn apply_update(
@@ -532,16 +595,23 @@ pub fn apply_update(
         const DETACHED_PROCESS: u32 = 0x0000_0008;
         let pid = std::process::id();
         let bat = std::env::temp_dir().join(format!("v2t-update-{pid}.bat"));
-        let base = base_dir.display().to_string();
-        let installer = file.display().to_string();
+        let base_raw = base_dir.display().to_string();
+        let base_d = batch_escape_unquoted(&base_raw);
+        let base_q = batch_escape_quoted(&base_raw);
+        let installer_q = batch_escape_quoted(&file.display().to_string());
+        let exe_name = std::env::current_exe()
+            .ok()
+            .and_then(|p| p.file_name().map(|s| s.to_string_lossy().to_string()))
+            .unwrap_or_else(|| "v2t.exe".to_string());
+        let exe_q = batch_escape_quoted(&exe_name);
         let content = format!(
-            "@echo off\r\n:wait\r\ntasklist /FI \"PID eq {pid}\" 2>nul | find \"{pid}\" >nul\r\nif not errorlevel 1 (\r\n  timeout /t 1 /nobreak >nul\r\n  goto wait\r\n)\r\n\"{installer}\" /S /D={base}\r\nstart \"\" \"{base}\\v2t.exe\"\r\ndel \"%~f0\"\r\n"
+            "@echo off\r\npowershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command \"Wait-Process -Id {pid} -ErrorAction SilentlyContinue\"\r\n\"{installer_q}\" /S /D={base_d}\r\nif errorlevel 1 goto launch\r\ndel /f /q \"{installer_q}\" >nul 2>nul\r\n:launch\r\nstart \"\" \"{base_q}\\{exe_q}\"\r\ndel \"%~f0\" >nul 2>nul\r\n"
         );
         fs::write(&bat, content)
             .map_err(|e| format!("Не удалось создать скрипт обновления {}: {e}", bat.display()))?;
         let _ = log("Запуск установщика обновления после закрытия приложения…");
         Command::new("cmd")
-            .arg("/C")
+            .args(["/D", "/C", "call"])
             .arg(&bat)
             .stdin(Stdio::null())
             .stdout(Stdio::null())

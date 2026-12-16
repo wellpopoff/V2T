@@ -68,7 +68,7 @@ python -m pip install --target tools\cuda13 nvidia-cuda-nvcc nvidia-cuda-runtime
 .\make_installer.bat
 ```
 
-Скрипт `installer\build_installer.ps1` проверит обязательные файлы (`v2t.exe`, DLL, `bin\ffmpeg.exe`, `models\gigaam-v4\...`, `models\ggml-silero-v5.1.2.bin`, `config.json`, `LICENSE`, `README.md`, `THIRD_PARTY_NOTICES.txt`, иконки), скачает при необходимости NSIS 3.10 и соберёт **`dist\V2T-Setup-<версия>.exe`** (версия берётся из `!define APP_VERSION` в `installer\V2T.nsi`, сейчас `0.3.0`).
+Скрипт `installer\build_installer.ps1` проверит обязательные файлы (`v2t.exe`, DLL, `bin\ffmpeg.exe`, `models\gigaam-v4\...`, `models\ggml-silero-v5.1.2.bin`, `config.json`, `LICENSE`, `README.md`, `THIRD_PARTY_NOTICES.txt`, иконки), скачает при необходимости NSIS 3.10 и соберёт **`dist\V2T-Setup-<версия>.exe`** (версия берётся из `!define APP_VERSION` в `installer\V2T.nsi`, сейчас `0.3.1`).
 
 Мастер установки содержит страницы приветствия, **выбора папки установки** (`MUI_PAGE_DIRECTORY`), **выбора компонентов/моделей** (`MUI_PAGE_COMPONENTS`), ярлыки в меню «Пуск» и на рабочем столе, деинсталлятор и тихую установку `/S /D=C:\V2T`.
 
@@ -76,11 +76,11 @@ python -m pip install --target tools\cuda13 nvidia-cuda-nvcc nvidia-cuda-runtime
 
 - Тихая установка только с базовой моделью:
   ```powershell
-  .\dist\V2T-Setup-0.3.0.exe /S /D=C:\V2T
+  .\dist\V2T-Setup-0.3.1.exe /S /D=C:\V2T
   ```
 - Тихая установка с дополнительными моделями (список ID через запятую; `/D=` — последним):
   ```powershell
-  .\dist\V2T-Setup-0.3.0.exe /S /MODELS=tiny,medium,large-v3-turbo /D=C:\V2T
+  .\dist\V2T-Setup-0.3.1.exe /S /MODELS=tiny,medium,large-v3-turbo /D=C:\V2T
   ```
 - Проверка после установки:
   ```powershell
