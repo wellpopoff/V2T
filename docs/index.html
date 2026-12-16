@@ -427,6 +427,24 @@
     .gallery img { width: 100%; transition: opacity 0.15s ease; }
     .gallery a:hover img { opacity: 0.9; }
 
+    .gallery a.installer-shot {
+      display: flex;
+      justify-content: center;
+      padding: 26px 18px;
+      background:
+        radial-gradient(620px 240px at 50% 50%, rgb(74 222 128 / 9%), transparent 70%),
+        #0a110e;
+    }
+
+    .gallery a.installer-shot img {
+      width: auto;
+      max-width: 100%;
+      max-height: 430px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      box-shadow: 0 18px 42px rgb(0 0 0 / 40%);
+    }
+
     .gallery figcaption {
       padding: 12px 16px;
       border-top: 1px solid var(--border);
@@ -638,7 +656,7 @@
         </div>
         <figure class="hero-shot">
           <a href="screenshot.png">
-            <img src="screenshot.png" alt="Главное окно V2T: выбор файла, модели и параметров, область результата" width="1096" height="899">
+            <img src="screenshot.png" alt="Главное окно V2T с результатом расшифровки: сегменты с таймкодами, прогресс 100%, кнопка проверки обновлений" width="1080" height="892">
           </a>
         </figure>
       </div>
@@ -823,15 +841,21 @@
         <div class="gallery">
           <figure>
             <a href="screenshot.png">
-              <img src="screenshot.png" alt="Главное окно V2T с выбором модели и параметров" loading="lazy">
+              <img src="screenshot.png" alt="Главное окно V2T с результатом расшифровки и таймкодами" loading="lazy">
             </a>
-            <figcaption>Главное окно — тёмная тема, карточки файла, модели и параметров</figcaption>
+            <figcaption>Главное окно — результат расшифровки с таймкодами и прогрессом</figcaption>
           </figure>
           <figure>
             <a href="images/advanced-settings.png">
               <img src="images/advanced-settings.png" alt="Раскрытые дополнительные настройки V2T: VAD, порог, GPU, Flash Attention, промпт и Beam" loading="lazy">
             </a>
             <figcaption>Дополнительные настройки — VAD, порог, GPU, Flash Attention, промпт, Beam</figcaption>
+          </figure>
+          <figure class="wide">
+            <a class="installer-shot" href="images/installer-models.png">
+              <img src="images/installer-models.png" alt="Мастер установки V2T для Windows: выбор дополнительных моделей GigaAM-v4 RNN-T, Multilingual-v2 и Whisper" loading="lazy">
+            </a>
+            <figcaption>Установщик Windows — выбор дополнительных моделей (GigaAM-v4 RNN-T, Multilingual-v2, Whisper) с описанием и загрузкой при установке</figcaption>
           </figure>
         </div>
       </div>
