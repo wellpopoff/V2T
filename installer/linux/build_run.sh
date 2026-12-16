@@ -45,6 +45,7 @@ for f in "$ROOT/models/gigaam-v4/ctc-e2e/model.int8.onnx" \
          "$ROOT/models/gigaam-v4/ctc-e2e/preprocessor.onnx" \
          "$ROOT/models/gigaam-v4/ctc-e2e/tokens.txt" \
          "$ROOT/models/gigaam-v4/LICENSE" \
+         "$ROOT/models/ggml-silero-v5.1.2.bin" \
          "$ROOT/config.json" "$ROOT/README.md" "$ROOT/LICENSE" \
          "$ROOT/THIRD_PARTY_NOTICES.txt" "$ROOT/assets/v2t_256.png" \
          "$ROOT/installer/linux/installer.sh.in" "$ROOT/installer/linux/uninstall.sh"; do
@@ -78,6 +79,8 @@ cp -f "$ROOT/models/gigaam-v4/ctc-e2e/model.int8.onnx" "$STAGE/models/gigaam-v4/
 cp -f "$ROOT/models/gigaam-v4/ctc-e2e/preprocessor.onnx" "$STAGE/models/gigaam-v4/ctc-e2e/"
 cp -f "$ROOT/models/gigaam-v4/ctc-e2e/tokens.txt" "$STAGE/models/gigaam-v4/ctc-e2e/"
 cp -f "$ROOT/models/gigaam-v4/LICENSE" "$STAGE/models/gigaam-v4/LICENSE"
+# VAD Silero входит в базовый комплект (как в Windows-установщике).
+cp -f "$ROOT/models/ggml-silero-v5.1.2.bin" "$STAGE/models/ggml-silero-v5.1.2.bin"
 
 cp -f "$ROOT/config.json" "$STAGE/config.json"
 cp -f "$ROOT/README.md" "$STAGE/README.md"

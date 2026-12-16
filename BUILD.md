@@ -175,7 +175,7 @@ cargo build --release --features vulkan
 
 ### Сборка установщика `.run`
 
-Установщик `dist/V2T-Setup-<версия>-linux-x86_64.run` — self-extracting скрипт (bash + `tar.xz`): проверяет базовые требования (архитектура/glibc/утилиты/место в `/tmp`/SHA-256), распаковывает компоненты во временную папку и запускает **графический установщик** (`v2t.bin --installer-gui`, egui/eframe в том же бинарнике): выбор пути (по умолчанию `~/.local/opt/V2T`, кнопка «Обзор…»), проверка требований (glibc, права, место, Vulkan ICD), выбор дополнительных моделей (GigaAM-v4 RNN-T, GigaAM Multilingual-v2, Whisper-модели — скачиваются с HuggingFace через `download.rs` с прогрессом и отменой), копирование приложения/библиотек/ffmpeg/модели `gigaam-v4`, создание `.desktop`, иконки, симлинка и `uninstall.sh`. При отсутствии дисплея или с `--text`/`--yes`/`--models` работает консольный режим. Служебные флаги бинарника: `--download-model ID`, `--installer-gui STAGE VERSION GLIBC_REQ [TARGET]`, `--installer-apply STAGE VERSION TARGET [MODEL_ID...]` (для автотестов).
+Установщик `dist/V2T-Setup-<версия>-linux-x86_64.run` — self-extracting скрипт (bash + `tar.xz`): проверяет базовые требования (архитектура/glibc/утилиты/место в `/tmp`/SHA-256), распаковывает компоненты во временную папку и запускает **графический установщик** (`v2t.bin --installer-gui`, egui/eframe в том же бинарнике): выбор пути (по умолчанию `~/.local/opt/V2T`, кнопка «Обзор…»), проверка требований (glibc, права, место, Vulkan ICD), выбор дополнительных моделей (GigaAM-v4 RNN-T, GigaAM Multilingual-v2, все Whisper-модели — скачиваются с HuggingFace через `download.rs` с прогрессом, отменой и кнопкой «Повторить» при ошибке), копирование приложения/библиотек/ffmpeg/модели `gigaam-v4` и VAD Silero, создание `.desktop`, иконки, симлинка и `uninstall.sh`. При отсутствии дисплея или с `--text`/`--yes`/`--models` работает консольный режим (в нём `--download-model --verbose` показывает прогресс 5%-строчками в логе, при ошибке в интерактивном режиме предлагается повтор). Служебные флаги бинарника: `--download-model ID`, `--installer-gui STAGE VERSION GLIBC_REQ [TARGET]`, `--installer-apply STAGE VERSION TARGET [MODEL_ID...]` (для автотестов).
 
 Сборка в контейнере Podman на Debian 13 (trixie, glibc 2.41; бинарник требует glibc >= 2.39, так как prebuilt ONNX Runtime требует glibc >= 2.38; на Fedora 45 получалось 2.43):
 
@@ -184,7 +184,7 @@ cargo build --release --features vulkan
 ./make_installer_linux.sh --build
 # при медленном deb.debian.org можно указать зеркало:
 V2T_APT_MIRROR=http://mirror.yandex.ru ./make_installer_linux.sh --build
-# результат: dist/V2T-Setup-0.3.0-linux-x86_64.run
+# результат: dist/V2T-Setup-0.3.1-linux-x86_64.run
 ```
 
 Только пересобрать `.run` из уже готовых компонентов (`tools/linux/v2t.bin`, `tools/linux/libs/`, `tools/linux/ffmpeg`):
@@ -197,7 +197,7 @@ V2T_APT_MIRROR=http://mirror.yandex.ru ./make_installer_linux.sh --build
 - `installer/linux/build_run.sh` — сборка staging-каталога, `tar.xz`, расчёт требуемой glibc и SHA-256, генерация `.run`; при отсутствии `tools/linux/ffmpeg` скачивает статический ffmpeg (John Van Sickle).
 - `installer/linux/installer.sh.in` — шаблон скрипта установщика (preflight, GUI/текстовый режимы, `--models`), `installer/linux/uninstall.sh` — деинсталлятор.
 - `src/installer_gui.rs` — графический установщик (egui): проверки, выбор пути/моделей, копирование и загрузка моделей в фоновом потоке; компилируется только на Linux.
-- Проверка установщика: `./dist/V2T-Setup-0.3.0-linux-x86_64.run --check`, графический запуск `./dist/V2T-Setup-0.3.0-linux-x86_64.run`, консольный `--text`/`--yes --dir /tmp/v2t-test --models tiny`, удаление `uninstall.sh --yes`.
+- Проверка установщика: `./dist/V2T-Setup-0.3.1-linux-x86_64.run --check`, графический запуск `./dist/V2T-Setup-0.3.1-linux-x86_64.run`, консольный `--text`/`--yes --dir /tmp/v2t-test --models tiny`, удаление `uninstall.sh --yes`.
 
 ## macOS
 
@@ -290,8 +290,8 @@ iconutil -c icns icon.iconset -o "$APP/Contents/Resources/v2t.icns"
   <key>CFBundleName</key><string>V2T</string>
   <key>CFBundleDisplayName</key><string>V2T</string>
   <key>CFBundleIdentifier</key><string>io.github.wellpopoff.v2t</string>
-  <key>CFBundleVersion</key><string>0.3.0</string>
-  <key>CFBundleShortVersionString</key><string>0.3.0</string>
+  <key>CFBundleVersion</key><string>0.3.1</string>
+  <key>CFBundleShortVersionString</key><string>0.3.1</string>
   <key>CFBundleExecutable</key><string>v2t</string>
   <key>CFBundleIconFile</key><string>v2t.icns</string>
   <key>CFBundlePackageType</key><string>APPL</string>
@@ -309,9 +309,9 @@ xattr -cr "$APP"   # снять карантин после сборки/коп�
 ### Шаг 3. Сборка DMG
 
 ```bash
-hdiutil create -volname "V2T 0.3.0" -srcfolder "$APP" -ov -format UDZO \
-  "dist/V2T-Setup-0.3.0-macos-$(uname -m).dmg"
-shasum -a 256 "dist/V2T-Setup-0.3.0-macos-$(uname -m).dmg" | tee "dist/V2T-Setup-0.3.0-macos-$(uname -m).dmg.sha256"
+hdiutil create -volname "V2T 0.3.1" -srcfolder "$APP" -ov -format UDZO \
+  "dist/V2T-Setup-0.3.1-macos-$(uname -m).dmg"
+shasum -a 256 "dist/V2T-Setup-0.3.1-macos-$(uname -m).dmg" | tee "dist/V2T-Setup-0.3.1-macos-$(uname -m).dmg.sha256"
 ```
 Либо `brew install create-dmg` и `create-dmg ... dist/V2T.app dist/`. Для распространения в интернете подпишите и нотаризуйте (`codesign --sign "Developer ID Application: ..."`, `xcrun notarytool submit`, `xcrun stapler staple "$APP"`).
 

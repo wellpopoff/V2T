@@ -636,6 +636,7 @@ pub fn apply_update(
 
         log("Установка обновления (это может занять несколько секунд)…");
         let output = Command::new(file)
+            .arg("--text")
             .arg("--yes")
             .arg("--dir")
             .arg(base_dir)

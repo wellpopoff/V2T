@@ -39,7 +39,8 @@ V2T ${V2T_VERSION} — установщик для Linux (x86_64)
 Опции:
   --dir PATH     папка установки (по умолчанию ${DEFAULT_DIR})
   --models LIST  дополнительные модели для скачивания через запятую
-                 (например: gigaam-v4-rnnt,small-q5_1)
+                 (например: gigaam-v4-rnnt,small-q5_1); в консольном режиме
+                 показывается прогресс и предлагается повтор при ошибке
   --text         консольный режим вместо графического
   -y, --yes      не задавать вопросов (консольный режим; путь из --dir или по умолчанию)
   --check        только проверить требования, ничего не устанавливать
@@ -475,10 +476,29 @@ if [ -n "$MODELS_ARG" ]; then
     for _mid in "${_model_ids[@]}"; do
         _mid="${_mid//[[:space:]]/}"
         [ -z "$_mid" ] && continue
-        if ! "$TARGET/v2t" --download-model "$_mid"; then
+        while :; do
+            # --verbose выводит прогресс: 1% в терминале, 5%-строчками в логе.
+            if "$TARGET/v2t" --download-model "$_mid" --verbose; then
+                break
+            fi
             warn "Не удалось скачать модель ${_mid}"
-            model_failed=1
-        fi
+            if [ "$ASSUME_YES" -eq 0 ] && [ -t 0 ]; then
+                printf 'Повторить загрузку модели %s (докачка с места обрыва)? [Y/n]: ' "$_mid"
+                IFS= read -r _ans || _ans=""
+                case "$_ans" in
+                    n|N|no|NO|н|Н|нет|Нет|НЕТ)
+                        model_failed=1
+                        break
+                        ;;
+                    *)
+                        continue
+                        ;;
+                esac
+            else
+                model_failed=1
+                break
+            fi
+        done
     done
     if [ "$model_failed" -ne 0 ]; then
         printf 'Установка приложения завершена, но некоторые модели скачать не удалось — их можно скачать позже из интерфейса V2T.\n' >&2
@@ -495,7 +515,7 @@ else
     printf '  Симлинк:             %s/v2t (добавьте %s в PATH)\n' "$INSTALLED_BIN_DIR" "$INSTALLED_BIN_DIR"
 fi
 printf '  Пункт меню:          V2T\n'
-printf '  В комплекте:         приложение, ffmpeg, модель GigaAM-v4\n'
+printf '  В комплекте:         приложение, ffmpeg, модель GigaAM-v4, VAD Silero\n'
 printf '  Другие модели:       скачиваются из интерфейса программы\n'
 if [ "$HAS_VULKAN" -eq 0 ]; then
     printf '\nVulkan-драйвер не найден: Whisper настроен на CPU (use_gpu=false).\n'

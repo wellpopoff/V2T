@@ -1135,10 +1135,15 @@ impl eframe::App for InstallerApp {
                     ui.add_space(4.0);
                     ui.horizontal(|ui| {
                         let can_install = !self.has_blocking_errors();
+                        let install_label = if self.error.is_some() || self.cancelled {
+                            "Повторить"
+                        } else {
+                            "Установить"
+                        };
                         if ui
                             .add_enabled(
                                 can_install,
-                                egui::Button::new(bold("Установить", 14.0, ACCENT_FG))
+                                egui::Button::new(bold(install_label, 14.0, ACCENT_FG))
                                     .fill(if can_install { ACCENT } else { PANEL2 })
                                     .stroke(Stroke::new(
                                         1.0_f32,
@@ -1245,9 +1250,11 @@ impl eframe::App for InstallerApp {
                             let target = self.target_path();
                             ui.horizontal_wrapped(|ui| {
                                 ui.label(
-                                    RichText::new("GigaAM-v4 CTC (RU/EN) — 0,23 ГБ · в комплекте")
-                                        .size(12.5)
-                                        .color(FG),
+                                    RichText::new(
+                                        "GigaAM-v4 CTC (RU/EN) — 0,23 ГБ и VAD Silero · в комплекте",
+                                    )
+                                    .size(12.5)
+                                    .color(FG),
                                 );
                                 ui.label(
                                     RichText::new("· включена в установщик")
