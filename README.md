@@ -89,14 +89,16 @@ chmod +x V2T-Setup-0.2.0-linux-x86_64.run
 
 ### Windows
 
-Готовый установщик: **`dist\V2T-Setup-0.2.0.exe`** (собирается `make_installer.bat`; см. [BUILD.md](BUILD.md) о сборке и добавлении моделей на страницу компонентов).
+Готовый установщик: **`dist\V2T-Setup-0.2.1.exe`** (собирается `make_installer.bat`; инструкция — в [BUILD.md](BUILD.md#windows)).
 
-- Установка не требует прав администратора: по умолчанию в `%LOCALAPPDATA%\Programs\V2T`.
-- Включает `v2t.exe`, библиотеки CUDA (`cublas64_13.dll`, `cublasLt64_13.dll`, `cudart64_13.dll`), `DirectML.dll`, VC++ Runtime, `bin\ffmpeg.exe`, модель GigaAM-v4 CTC, VAD Silero, модель Whisper `small-q5_1` (опциональный компонент), `config.json`, README и уведомления о лицензиях.
+- Установка не требует прав администратора: по умолчанию в `%LOCALAPPDATA%\Programs\V2T`. Проверяется разрядность x64; мастер содержит страницы приветствия, выбора папки и **выбора компонентов/моделей**.
+- **Выбор моделей:** в базовый комплект всегда входит GigaAM-v4 CTC. На странице «Выбор компонентов» можно отметить дополнительные модели — GigaAM-v4 RNN-T, GigaAM Multilingual-v2 и любые Whisper-модели (`tiny`, `base`, `small`, `small-q5_1`, `medium`, `large-v3-turbo-q5_0`, `large-v3-turbo-q8_0`, `large-v3-turbo`, `large-v3-q5_0`, `large-v3`) — они скачиваются с HuggingFace во время установки с прогрессом в журнале, докачкой после обрыва и кнопкой «Повторить» при ошибке.
+- **Обновление:** уже скачанные модели не загружаются повторно, а `config.json`, `logs/`, `output/` и модели сохраняются.
+- Базовый комплект: `v2t.exe`, библиотеки CUDA (`cublas64_13.dll`, `cublasLt64_13.dll`, `cudart64_13.dll`), `DirectML.dll`, VC++ Runtime, `bin\ffmpeg.exe`, модель GigaAM-v4 CTC, VAD Silero, `LICENSE`, `README.md` и `THIRD_PARTY_NOTICES.txt`.
 - Создаёт ярлыки в меню «Пуск» и на рабочем столе, запись в «Установка и удаление программ» и деинсталлятор `uninstall.exe`.
-- Тихая установка: `V2T-Setup-0.2.0.exe /S /D=C:\V2T`.
+- Тихая установка: `V2T-Setup-0.2.1.exe /S /D=C:\V2T`. Выбор моделей в тихом режиме: `V2T-Setup-0.2.1.exe /S /MODELS=tiny,medium /D=C:\V2T` (параметр `/D=` указывается последним).
 
-Остальные модели GigaAM и Whisper скачиваются из приложения при выборе (кнопка «Скачать» / `v2t.exe --download-model ID`) или могут быть добавлены отдельными секциями в `installer\V2T.nsi` (инструкция в [BUILD.md](BUILD.md)).
+Остальные модели можно докачать позже из интерфейса V2T или командой `v2t.exe --download-model ID`.
 
 ### macOS
 

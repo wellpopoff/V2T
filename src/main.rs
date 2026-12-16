@@ -16,10 +16,10 @@ mod worker;
 mod installer_gui;
 
 use std::fs::OpenOptions;
-use std::io::Write;
+use std::io::{IsTerminal, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 static VERBOSE: AtomicBool = AtomicBool::new(false);
 static LOG_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
@@ -127,30 +127,61 @@ fn run_download_model(id: &str, verbose: bool) -> i32 {
         spec.size_mb / 1024.0
     );
     let cancel = AtomicBool::new(false);
+    let tty = std::io::stdout().is_terminal();
+    let last = Mutex::new((Instant::now(), -1i32));
     let progress = |done: u64, total: u64| {
-        if verbose {
-            let frac = if total > 0 {
-                done as f64 / total as f64
-            } else {
-                0.0
-            };
+        if !verbose {
+            return;
+        }
+        let frac = if total > 0 {
+            (done as f64 / total as f64).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let pct = (frac * 100.0 * 10.0).round() as i32; // десятые доли процента
+        let bucket = if tty { pct / 10 } else { pct / 50 }; // 1% в терминале, 5% в логе
+        let Ok(mut state) = last.lock() else {
+            return;
+        };
+        let now = Instant::now();
+        let due = tty && now.duration_since(state.0) >= Duration::from_millis(400);
+        if bucket == state.1 && !due {
+            return;
+        }
+        if bucket <= state.1 && !due {
+            return;
+        }
+        state.0 = now;
+        state.1 = bucket;
+        if tty {
             print!(
                 "\r  модель: {:5.1}%  ({} / {})",
                 frac * 100.0,
                 download::human_size(done),
                 download::human_size(total)
             );
-            let _ = std::io::stdout().flush();
+        } else {
+            println!(
+                "  модель: {:5.1}%  ({} / {})",
+                frac * 100.0,
+                download::human_size(done),
+                download::human_size(total)
+            );
         }
+        let _ = std::io::stdout().flush();
     };
     match download::download_model(&spec, &progress, &cancel) {
         Ok(()) => {
-            println!();
+            if tty && verbose {
+                println!();
+            }
             println!("Готово: модель {} скачана.", spec.id);
             0
         }
         Err(e) => {
-            println!();
+            if tty && verbose {
+                println!();
+            }
             eprintln!("Ошибка загрузки модели: {e}");
             1
         }

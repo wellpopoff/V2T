@@ -68,35 +68,35 @@ python -m pip install --target tools\cuda13 nvidia-cuda-nvcc nvidia-cuda-runtime
 .\make_installer.bat
 ```
 
-Скрипт `installer\build_installer.ps1` проверит обязательные файлы (`v2t.exe`, DLL, `bin\ffmpeg.exe`, `models\gigaam-v4\...`, `models\ggml-silero-v5.1.2.bin`, `models\ggml-small-q5_1.bin`, `config.json`, `README.md`, `THIRD_PARTY_NOTICES.txt`, иконки), скачает при необходимости NSIS 3.10 и соберёт **`dist\V2T-Setup-<версия>.exe`** (версия берётся из `!define APP_VERSION` в `installer\V2T.nsi`, сейчас `0.2.0`).
+Скрипт `installer\build_installer.ps1` проверит обязательные файлы (`v2t.exe`, DLL, `bin\ffmpeg.exe`, `models\gigaam-v4\...`, `models\ggml-silero-v5.1.2.bin`, `config.json`, `LICENSE`, `README.md`, `THIRD_PARTY_NOTICES.txt`, иконки), скачает при необходимости NSIS 3.10 и соберёт **`dist\V2T-Setup-<версия>.exe`** (версия берётся из `!define APP_VERSION` в `installer\V2T.nsi`, сейчас `0.2.1`).
 
-Мастер установки содержит страницы приветствия, **выбора папки установки** (`MUI_PAGE_DIRECTORY`) и **выбора компонентов/моделей** (`MUI_PAGE_COMPONENTS`), ярлыки в меню «Пуск» и на рабочем столе, деинсталлятор и тихую установку `/S /D=C:\V2T`.
+Мастер установки содержит страницы приветствия, **выбора папки установки** (`MUI_PAGE_DIRECTORY`), **выбора компонентов/моделей** (`MUI_PAGE_COMPONENTS`), ярлыки в меню «Пуск» и на рабочем столе, деинсталлятор и тихую установку `/S /D=C:\V2T`.
 
-**Как добавить выбор других моделей в установщик:**
+**Выбор моделей в установщике:** в базовую секцию всегда входит GigaAM-v4 CTC. Дополнительные модели (GigaAM-v4 RNN-T, GigaAM Multilingual-v2 и все Whisper-модели) — это необязательные секции `/o`, которые не упаковываются в `.exe`, а скачиваются с HuggingFace во время установки через `v2t.exe --download-model ID --verbose` (докачка `.part`, системный прокси, прогресс в окне деталей). Уже установленные модели при обновлении пропускаются, `config.json`, `logs/`, `output/` и `models/` сохраняются.
 
-1. Скачайте нужные модели в `models\`, например:
-   ```powershell
-   .\v2t.exe --download-model gigaam-v4-rnnt
-   .\v2t.exe --download-model gigaam-multilingual-v2
-   ```
-2. Добавьте в `installer\V2T.nsi` необязательную секцию (по образцу существующей `SecWhisperSmall`):
-   ```nsis
-   Section "GigaAM-v4 RNN-T (244 МБ)" SecGigaRntt
-       SetOutPath "$INSTDIR\models\gigaam-v4-rnnt"
-       File "..\models\gigaam-v4-rnnt\v4_rnnt_encoder.int8.onnx"
-       File "..\models\gigaam-v4-rnnt\v4_rnnt_advance.onnx"
-       File "..\models\gigaam-v4-rnnt\v4_rnnt_e2e_tokenizer.model"
-       File "..\models\gigaam-v4-rnnt\manifest.json"
-       File "..\models\gigaam-v4-rnnt\LICENSE"
-   SectionEnd
-   ```
-   и опишите её в блоке `MUI_FUNCTION_DESCRIPTION_BEGIN/END`:
-   ```nsis
-   !insertmacro MUI_DESCRIPTION_TEXT ${SecGigaRntt} "GigaAM-v4 RNN-T (RU/EN) — лучшее качество и форматирование."
-   ```
-   Для Multilingual-v2 перечислите файлы `multilingual_v2_rnnt_encoder.int8.onnx`, `multilingual_v2_rnnt_advance.onnx`, `multilingual_v2_rnnt_e2e_tokenizer.model`, `manifest.json`, `config.json`, `LICENSE`; для Whisper — соответствующий `ggml-*.bin` (VAD `ggml-silero-v5.1.2.bin` уже в основной секции).
-3. Запустите `.\make_installer.bat` — новые модели появятся галочками на странице «Выбор компонентов».
-4. При желании добавьте файлы в массив `$required` в `installer\build_installer.ps1`, чтобы установщик не собирался без них.
+- Тихая установка только с базовой моделью:
+  ```powershell
+  .\dist\V2T-Setup-0.2.1.exe /S /D=C:\V2T
+  ```
+- Тихая установка с дополнительными моделями (список ID через запятую; `/D=` — последним):
+  ```powershell
+  .\dist\V2T-Setup-0.2.1.exe /S /MODELS=tiny,medium,large-v3-turbo /D=C:\V2T
+  ```
+- Проверка после установки:
+  ```powershell
+  C:\V2T\v2t.exe --download-model gigaam-v4-rnnt   # «уже скачана» или докачка
+  C:\V2T\v2t.exe --selftest "video.mp4" --model gigaam-v4-rnnt --language ru --formats txt,srt
+  ```
+
+**Как добавить новую модель в мастер установщика:** добавьте её в каталог `src/models.rs` (ID и файлы) и в `installer\V2T.nsi` вставьте секцию по образцу существующих:
+```nsis
+!insertmacro ModelSection SecMyModel "Моя модель — 100 МБ" "my-model-id" 102400
+```
+и опишите её в блоке `MUI_FUNCTION_DESCRIPTION_BEGIN/END`:
+```nsis
+!insertmacro MUI_DESCRIPTION_TEXT ${SecMyModel} "Описание модели."
+```
+Затем пересоберите установщик `.\make_installer.bat` — новая галочка появится на странице «Выбор компонентов», а загрузка выполнится через `v2t.exe --download-model my-model-id`. В массив `$required` в `installer\build_installer.ps1` дополнительные модели добавлять не нужно: они не входят в `.exe`.
 
 Примечание: `src/installer_gui.rs` (окно установщика с выбором моделей на Linux) помечен `#[cfg(target_os = "linux")]` и в Windows/macOS-сборку не входит; на Windows его роль выполняет NSIS-мастер.
 

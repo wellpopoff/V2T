@@ -624,11 +624,11 @@
             от Сбера на CPU. Аудио и результаты не покидают ваш компьютер.
           </p>
           <div class="actions">
-            <a class="btn primary" href="https://github.com/wellpopoff/V2T/releases/download/v0.2.0/V2T-Setup-0.2.0-linux-x86_64.run">Скачать для Linux</a>
-            <a class="btn" href="https://github.com/wellpopoff/V2T/releases/download/v0.1.0/V2T-Setup-0.1.0.exe">Windows (0.1.0)</a>
+            <a class="btn primary" href="https://github.com/wellpopoff/V2T/releases/download/v0.2.1/V2T-Setup-0.2.1.exe">Скачать для Windows</a>
+            <a class="btn" href="https://github.com/wellpopoff/V2T/releases/download/v0.2.0/V2T-Setup-0.2.0-linux-x86_64.run">Скачать для Linux</a>
             <a class="btn" href="#start">Быстрый старт</a>
           </div>
-          <p class="hint">Версия 0.2.0 · Linux-установщик — 245,5 МБ (glibc ≥ 2.39) · Windows — 0.1.0, 802,7 МБ · <a href="https://github.com/wellpopoff/V2T/releases">все релизы</a></p>
+          <p class="hint">Версия 0.2.1 · Windows-установщик — 631,3 МБ · Linux 0.2.0 — 245,5 МБ (glibc ≥ 2.39) · <a href="https://github.com/wellpopoff/V2T/releases">все релизы</a></p>
           <div class="badges" aria-label="Ключевые особенности">
             <span>Без интернета</span>
             <span>Whisper + GigaAM</span>
@@ -879,11 +879,27 @@ v2t --selftest "video.mp4" --model large-v3 --formats srt --cpu</code></pre>
       <div class="wrap">
         <div class="section-head">
           <h2>Установка</h2>
-          <p>Готовые установщики для Linux и Windows, а также сборка из исходников для macOS.</p>
+          <p>Готовые установщики для Windows и Linux, а также сборка из исходников для macOS.</p>
         </div>
         <div class="download-grid">
           <article class="download-card">
-            <h3>Linux x86_64</h3>
+            <h3>Windows 10/11 x64</h3>
+            <p><code>V2T-Setup-0.2.1.exe</code> · 631,3 МБ</p>
+            <p>
+              Мастер установки (NSIS) с выбором папки и компонентов: дополнительно можно отметить
+              GigaAM-v4 RNN-T, GigaAM Multilingual-v2 и любые Whisper-модели — они скачиваются
+              с HuggingFace во время установки с прогрессом в журнале и докачкой. В базовом
+              комплекте: V2T (CUDA + CPU), CUDA Runtime и cuBLAS, DirectML, VC++ Runtime,
+              FFmpeg, GigaAM-v4 CTC и VAD Silero. Установка без прав администратора; при
+              обновлении сохраняются конфигурация, журналы, результаты и модели.
+            </p>
+            <p>Тихая установка: <code>/S /D=C:\V2T</code>; выбор моделей: <code>/MODELS=tiny,medium</code>.</p>
+            <div class="checksum"><span>SHA256</span><br>c9bc81fd7d085f7562834f57c39d2d0a5b0fae06f5b76bc53a1379419c3dacad</div>
+            <div class="spacer"></div>
+            <a class="btn primary" href="https://github.com/wellpopoff/V2T/releases/download/v0.2.1/V2T-Setup-0.2.1.exe">Скачать установщик</a>
+          </article>
+          <article class="download-card">
+            <h3>Linux x86_64 · 0.2.0</h3>
             <p><code>V2T-Setup-0.2.0-linux-x86_64.run</code> · 245,5 МБ</p>
             <p>
               Графический установщик: выбор пути (по умолчанию <code>~/.local/opt/V2T</code>),
@@ -894,19 +910,7 @@ v2t --selftest "video.mp4" --model large-v3 --formats srt --cpu</code></pre>
             <p>Требуется glibc ≥ 2.39 (Ubuntu 24.04+, Debian 13+, Fedora 40+). Установка без root, консольный режим — <code>--text</code>.</p>
             <div class="checksum"><span>SHA256</span><br>13e6ca70f3a36841478b01085a9b2e33322621fca7e3c341cf0bc08961c2d5c6</div>
             <div class="spacer"></div>
-            <a class="btn primary" href="https://github.com/wellpopoff/V2T/releases/download/v0.2.0/V2T-Setup-0.2.0-linux-x86_64.run">Скачать установщик</a>
-          </article>
-          <article class="download-card">
-            <h3>Windows 10/11 x64</h3>
-            <p><code>V2T-Setup-0.1.0.exe</code> · 802,7 МБ</p>
-            <p>
-              Установка в папку пользователя без прав администратора. Внутри:
-              CUDA Runtime и cuBLAS, DirectML, VC++ Runtime, FFmpeg, GigaAM-v4 CTC,
-              VAD Silero и Whisper <code>small-q5_1</code>.
-            </p>
-            <div class="checksum"><span>SHA256</span><br>6F500C8B6AD7D92666FC042B4DC4112D435A974273CB406CDFE301C1341BE2B8</div>
-            <div class="spacer"></div>
-            <a class="btn primary" href="https://github.com/wellpopoff/V2T/releases/download/v0.1.0/V2T-Setup-0.1.0.exe">Скачать установщик</a>
+            <a class="btn" href="https://github.com/wellpopoff/V2T/releases/download/v0.2.0/V2T-Setup-0.2.0-linux-x86_64.run">Скачать установщик</a>
           </article>
           <article class="download-card">
             <h3>macOS и сборка из исходников</h3>
@@ -920,11 +924,13 @@ cargo build --release
           </article>
         </div>
         <p class="note">
-          <strong>Linux:</strong> установщик <code>.run</code> требует glibc ≥ 2.39 и графическое окружение для окна установщика
-          (или запустите с <code>--text</code>). <strong>Windows:</strong> готовый установщик — версия 0.1.0
-          (<code>V2T-Setup-0.1.0.exe</code>), установка без прав администратора, тихая установка <code>/S /D=C:\V2T</code>;
-          сборка новой версии с выбором моделей в NSIS-мастере описана в <a href="https://github.com/wellpopoff/V2T/blob/main/BUILD.md#windows">BUILD.md</a>.
-          GigaAM работает на CPU через ONNX Runtime, Whisper использует NVIDIA CUDA/Vulkan или автоматически переходит на CPU.
+          <strong>Windows 10/11 x64:</strong> установщик не требует прав администратора, поддерживает выбор
+          дополнительных моделей на странице «Выбор компонентов» и тихую установку
+          <code>/S /MODELS=tiny,medium /D=C:\V2T</code>. Исполняемый файл не подписан — при первом запуске
+          SmartScreen может показать предупреждение («Подробнее» → «Выполнить в любом случае»).
+          <strong>Linux:</strong> установщик <code>.run</code> требует glibc ≥ 2.39 и графическое окружение
+          (или запустите с <code>--text</code>). GigaAM работает на CPU через ONNX Runtime, Whisper
+          использует NVIDIA CUDA/Vulkan или автоматически переходит на CPU.
         </p>
       </div>
     </section>
