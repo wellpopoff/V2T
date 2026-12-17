@@ -4148,7 +4148,7 @@ dependencies = [
 
 [[package]]
 name = "v2t"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "eframe",
  "ort",
@@ -4158,6 +4158,7 @@ dependencies = [
  "serde",
  "serde_json",
  "whisper-rs",
+ "winit",
  "winreg",
 ]
 

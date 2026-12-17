@@ -549,7 +549,7 @@ fn main() {
         width: 128,
         height: 128,
     };
-    let options = eframe::NativeOptions {
+    let mut options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title("V2T — офлайн-расшифровка видео")
             .with_icon(std::sync::Arc::new(icon))
@@ -558,6 +558,25 @@ fn main() {
         centered: true,
         ..Default::default()
     };
+    // winit 0.30 не поддерживает drag-and-drop файлов в Wayland-бэкенде.
+    // Если доступен X11/XWayland (DISPLAY), запускаем окно через X11 — тогда
+    // перетаскивание файлов работает; на чистом Wayland без XWayland остаётся Wayland.
+    // Отключить принудительный X11 можно переменной V2T_FORCE_WAYLAND=1.
+    #[cfg(target_os = "linux")]
+    {
+        let has_x11 = std::env::var_os("DISPLAY")
+            .map(|v| !v.is_empty())
+            .unwrap_or(false);
+        let force_wayland = std::env::var_os("V2T_FORCE_WAYLAND")
+            .map(|v| !v.is_empty())
+            .unwrap_or(false);
+        if has_x11 && !force_wayland {
+            use winit::platform::x11::EventLoopBuilderExtX11;
+            options.event_loop_builder = Some(Box::new(|builder| {
+                builder.with_x11();
+            }));
+        }
+    }
     let result = eframe::run_native(
         "V2T — офлайн-расшифровка видео",
         options,
