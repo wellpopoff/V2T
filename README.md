@@ -73,11 +73,11 @@
 
 ### Linux
 
-Готовый установщик: **`dist/V2T-Setup-0.3.2-linux-x86_64.run`** (собирается `./make_installer_linux.sh --build`).
+Готовый установщик: **`dist/V2T-Setup-0.3.1-linux-x86_64.run`** (собирается `./make_installer_linux.sh --build`).
 
 ```bash
-chmod +x V2T-Setup-0.3.2-linux-x86_64.run
-./V2T-Setup-0.3.2-linux-x86_64.run
+chmod +x V2T-Setup-0.3.1-linux-x86_64.run
+./V2T-Setup-0.3.1-linux-x86_64.run
 ```
 
 - Запускает **графический установщик** (стиль V2T): выбор папки установки (по умолчанию `~/.local/opt/V2T` или кнопка «Обзор…»), наглядная проверка требований (Linux x86_64, glibc, свободное место, права на запись, графическое окружение, Vulkan-драйвер), выбор дополнительных моделей для скачивания и прогресс установки. Если графического окружения нет или указан `--text`/`--yes`, работает консольный режим.
@@ -90,7 +90,7 @@ chmod +x V2T-Setup-0.3.2-linux-x86_64.run
 
 ### Windows
 
-Готовый установщик: **`dist\V2T-Setup-0.3.2.exe`** (собирается `make_installer.bat`; инструкция — в [BUILD.md](BUILD.md#windows)).
+Готовый установщик: **`dist\V2T-Setup-0.3.1.exe`** (собирается `make_installer.bat`; инструкция — в [BUILD.md](BUILD.md#windows)).
 
 ![Установщик V2T — выбор дополнительных моделей](docs/images/installer-models.png)
 
@@ -99,7 +99,7 @@ chmod +x V2T-Setup-0.3.2-linux-x86_64.run
 - **Обновление:** уже скачанные модели не загружаются повторно, а `config.json`, `logs/`, `output/` и модели сохраняются.
 - Базовый комплект: `v2t.exe`, библиотеки CUDA (`cublas64_13.dll`, `cublasLt64_13.dll`, `cudart64_13.dll`), `DirectML.dll`, VC++ Runtime, `bin\ffmpeg.exe`, модель GigaAM-v4 CTC, VAD Silero, `LICENSE`, `README.md` и `THIRD_PARTY_NOTICES.txt`.
 - Создаёт ярлыки в меню «Пуск» и на рабочем столе, запись в «Установка и удаление программ» и деинсталлятор `uninstall.exe`.
-- Тихая установка: `V2T-Setup-0.3.2.exe /S /D=C:\V2T`. Выбор моделей в тихом режиме: `V2T-Setup-0.3.2.exe /S /MODELS=tiny,medium /D=C:\V2T` (параметр `/D=` указывается последним).
+- Тихая установка: `V2T-Setup-0.3.1.exe /S /D=C:\V2T`. Выбор моделей в тихом режиме: `V2T-Setup-0.3.1.exe /S /MODELS=tiny,medium /D=C:\V2T` (параметр `/D=` указывается последним).
 - Встроенный механизм обновлений (`v2t --check-updates`, кнопка «Проверить обновления») использует этот же установщик для тихого обновления `/S /D=<папка установки>` с сохранением данных.
 
 Остальные модели можно докачать позже из интерфейса V2T или командой `v2t.exe --download-model ID`.

@@ -9,7 +9,7 @@ SetCompressorDictSize 64
 !include "FileFunc.nsh"
 
 !define APP_NAME "V2T"
-!define APP_VERSION "0.3.2"
+!define APP_VERSION "0.3.1"
 !define APP_PUBLISHER "V2T"
 !define APP_EXE "v2t.exe"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\V2T"
@@ -22,7 +22,7 @@ BrandingText "V2T ${APP_VERSION}"
 ShowInstDetails show
 ShowUninstDetails show
 
-VIProductVersion "0.3.2.0"
+VIProductVersion "0.3.1.0"
 VIAddVersionKey /LANG=1049 "ProductName" "V2T"
 VIAddVersionKey /LANG=1049 "FileDescription" "Установщик V2T — офлайн-расшифровка видео в текст"
 VIAddVersionKey /LANG=1049 "FileVersion" "${APP_VERSION}"

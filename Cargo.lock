@@ -4148,7 +4148,7 @@ dependencies = [
 
 [[package]]
 name = "v2t"
-version = "0.3.2"
+version = "0.3.1"
 dependencies = [
  "eframe",
  "ort",
