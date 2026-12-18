@@ -1,7 +1,9 @@
-//! Графический интерфейс V2T (egui / eframe) — современная тёмная тема.
+//! Графический интерфейс V2T (egui / eframe) — тёмная, светлая и системная темы.
+use std::cell::Cell;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
+use std::time::Instant;
 
 use eframe::egui::{
     self, Align, Align2, Color32, CornerRadius, CursorIcon, FontFamily, FontId, Layout, Margin,
@@ -15,21 +17,189 @@ use crate::gpu::GpuInfo;
 use crate::models::{self, EngineKind, ModelSpec};
 use crate::worker::{self, DonePayload, Event};
 
-const BG: Color32 = Color32::from_rgb(13, 17, 23);
-const PANEL: Color32 = Color32::from_rgb(18, 23, 31);
-const CARD: Color32 = Color32::from_rgb(23, 29, 39);
-const CARD_HOVER: Color32 = Color32::from_rgb(31, 39, 52);
-const INPUT_BG: Color32 = Color32::from_rgb(14, 19, 26);
-const PANEL2: Color32 = Color32::from_rgb(33, 41, 54);
-const FG: Color32 = Color32::from_rgb(232, 236, 243);
-const MUTED: Color32 = Color32::from_rgb(142, 153, 171);
-const ACCENT: Color32 = Color32::from_rgb(34, 197, 94);
-const ACCENT_HOVER: Color32 = Color32::from_rgb(52, 211, 110);
-const ACCENT_DARK: Color32 = Color32::from_rgb(22, 163, 74);
-const ACCENT_FG: Color32 = Color32::from_rgb(5, 22, 12);
-const ERR: Color32 = Color32::from_rgb(248, 113, 113);
-const WARN: Color32 = Color32::from_rgb(251, 191, 36);
-const BORDER: Color32 = Color32::from_rgb(43, 53, 69);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ThemeMode {
+    Dark,
+    Light,
+    System,
+}
+
+impl ThemeMode {
+    pub fn from_config(value: &str) -> Self {
+        match value {
+            "dark" => Self::Dark,
+            "light" => Self::Light,
+            _ => Self::System,
+        }
+    }
+
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Dark => "dark",
+            Self::Light => "light",
+            Self::System => "system",
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Dark => "Тёмная",
+            Self::Light => "Светлая",
+            Self::System => "Системная",
+        }
+    }
+
+    fn preference(self) -> egui::ThemePreference {
+        match self {
+            Self::Dark => egui::ThemePreference::Dark,
+            Self::Light => egui::ThemePreference::Light,
+            Self::System => egui::ThemePreference::System,
+        }
+    }
+
+    fn viewport_theme(self) -> egui::viewport::SystemTheme {
+        match self {
+            Self::Dark => egui::viewport::SystemTheme::Dark,
+            Self::Light => egui::viewport::SystemTheme::Light,
+            Self::System => egui::viewport::SystemTheme::SystemDefault,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Palette {
+    bg: Color32,
+    panel: Color32,
+    card: Color32,
+    card_hover: Color32,
+    input_bg: Color32,
+    panel2: Color32,
+    fg: Color32,
+    muted: Color32,
+    accent: Color32,
+    accent_hover: Color32,
+    accent_dark: Color32,
+    accent_fg: Color32,
+    err: Color32,
+    warn: Color32,
+    border: Color32,
+    accent_soft: Color32,
+    accent_soft_strong: Color32,
+    accent_disabled_bg: Color32,
+    accent_pressed: Color32,
+    disabled_fg: Color32,
+    soft_pressed: Color32,
+    warn_soft: Color32,
+    info: Color32,
+    info_soft: Color32,
+    placeholder: Color32,
+    log_text: Color32,
+    track_bg: Color32,
+    selection_stroke: Color32,
+}
+
+impl Palette {
+    fn dark() -> Self {
+        Self {
+            bg: Color32::from_rgb(13, 17, 23),
+            panel: Color32::from_rgb(18, 23, 31),
+            card: Color32::from_rgb(23, 29, 39),
+            card_hover: Color32::from_rgb(31, 39, 52),
+            input_bg: Color32::from_rgb(14, 19, 26),
+            panel2: Color32::from_rgb(33, 41, 54),
+            fg: Color32::from_rgb(232, 236, 243),
+            muted: Color32::from_rgb(142, 153, 171),
+            accent: Color32::from_rgb(34, 197, 94),
+            accent_hover: Color32::from_rgb(52, 211, 110),
+            accent_dark: Color32::from_rgb(22, 163, 74),
+            accent_fg: Color32::from_rgb(5, 22, 12),
+            err: Color32::from_rgb(248, 113, 113),
+            warn: Color32::from_rgb(251, 191, 36),
+            border: Color32::from_rgb(43, 53, 69),
+            accent_soft: Color32::from_rgba_unmultiplied(34, 197, 94, 26),
+            accent_soft_strong: Color32::from_rgba_unmultiplied(34, 197, 94, 34),
+            accent_disabled_bg: Color32::from_rgb(31, 43, 36),
+            accent_pressed: Color32::from_rgb(21, 146, 68),
+            disabled_fg: Color32::from_rgb(104, 122, 110),
+            soft_pressed: Color32::from_rgb(24, 32, 43),
+            warn_soft: Color32::from_rgba_unmultiplied(251, 191, 36, 22),
+            info: Color32::from_rgb(125, 211, 252),
+            info_soft: Color32::from_rgba_unmultiplied(56, 189, 248, 26),
+            placeholder: Color32::from_rgb(106, 117, 136),
+            log_text: Color32::from_rgb(166, 178, 196),
+            track_bg: Color32::from_rgb(14, 19, 26),
+            selection_stroke: Color32::WHITE,
+        }
+    }
+
+    fn light() -> Self {
+        Self {
+            bg: Color32::from_rgb(243, 245, 249),
+            panel: Color32::from_rgb(255, 255, 255),
+            card: Color32::from_rgb(255, 255, 255),
+            card_hover: Color32::from_rgb(238, 242, 247),
+            input_bg: Color32::from_rgb(255, 255, 255),
+            panel2: Color32::from_rgb(233, 238, 244),
+            fg: Color32::from_rgb(24, 35, 48),
+            muted: Color32::from_rgb(88, 103, 120),
+            accent: Color32::from_rgb(21, 128, 61),
+            accent_hover: Color32::from_rgb(22, 163, 74),
+            accent_dark: Color32::from_rgb(22, 101, 52),
+            accent_fg: Color32::WHITE,
+            err: Color32::from_rgb(185, 28, 28),
+            warn: Color32::from_rgb(146, 64, 14),
+            border: Color32::from_rgb(203, 213, 225),
+            accent_soft: Color32::from_rgba_unmultiplied(21, 128, 61, 22),
+            accent_soft_strong: Color32::from_rgba_unmultiplied(21, 128, 61, 34),
+            accent_disabled_bg: Color32::from_rgb(226, 232, 240),
+            accent_pressed: Color32::from_rgb(20, 83, 45),
+            disabled_fg: Color32::from_rgb(148, 163, 184),
+            soft_pressed: Color32::from_rgb(219, 229, 240),
+            warn_soft: Color32::from_rgba_unmultiplied(217, 119, 6, 24),
+            info: Color32::from_rgb(3, 105, 161),
+            info_soft: Color32::from_rgba_unmultiplied(2, 132, 199, 24),
+            placeholder: Color32::from_rgb(100, 116, 139),
+            log_text: Color32::from_rgb(51, 65, 85),
+            track_bg: Color32::from_rgb(226, 232, 240),
+            selection_stroke: Color32::WHITE,
+        }
+    }
+}
+
+thread_local! {
+    static ACTIVE_PALETTE: Cell<Palette> = Cell::new(Palette::dark());
+}
+
+fn pal() -> Palette {
+    ACTIVE_PALETTE.with(|cell| cell.get())
+}
+
+fn set_active_palette(palette: Palette) {
+    ACTIVE_PALETTE.with(|cell| cell.set(palette));
+}
+
+fn palette_for(theme: egui::Theme) -> Palette {
+    match theme {
+        egui::Theme::Dark => Palette::dark(),
+        egui::Theme::Light => Palette::light(),
+    }
+}
+
+fn resolved_theme(ctx: &egui::Context, mode: ThemeMode) -> egui::Theme {
+    match mode {
+        ThemeMode::Dark => egui::Theme::Dark,
+        ThemeMode::Light => egui::Theme::Light,
+        ThemeMode::System => ctx.system_theme().unwrap_or(egui::Theme::Dark),
+    }
+}
+
+fn apply_theme(ctx: &egui::Context, mode: ThemeMode) -> egui::Theme {
+    ctx.set_theme(mode.preference());
+    let resolved = resolved_theme(ctx, mode);
+    set_active_palette(palette_for(resolved));
+    ctx.send_viewport_cmd(egui::ViewportCommand::SetTheme(mode.viewport_theme()));
+    resolved
+}
 
 const ICON_RGBA: &[u8] = include_bytes!("../assets/icon_128.rgba");
 
@@ -183,65 +353,88 @@ fn setup_fonts(ctx: &egui::Context) {
     ctx.set_fonts(fonts);
 }
 
-fn setup_style(ctx: &egui::Context) {
-    let mut visuals = egui::Visuals::dark();
-    visuals.override_text_color = Some(FG);
-    visuals.panel_fill = BG;
-    visuals.window_fill = CARD;
-    visuals.window_stroke = Stroke::new(1.0_f32, BORDER);
-    visuals.extreme_bg_color = INPUT_BG;
-    visuals.faint_bg_color = CARD;
-    visuals.code_bg_color = INPUT_BG;
+fn build_visuals(p: &Palette, dark: bool) -> egui::Visuals {
+    let mut visuals = if dark {
+        egui::Visuals::dark()
+    } else {
+        egui::Visuals::light()
+    };
+    visuals.override_text_color = Some(p.fg);
+    visuals.panel_fill = p.bg;
+    visuals.window_fill = p.card;
+    visuals.window_stroke = Stroke::new(1.0_f32, p.border);
+    visuals.extreme_bg_color = p.input_bg;
+    visuals.faint_bg_color = p.card;
+    visuals.code_bg_color = p.input_bg;
     visuals.window_corner_radius = CornerRadius::same(14);
     visuals.menu_corner_radius = CornerRadius::same(10);
-    visuals.selection.bg_fill = ACCENT_DARK;
-    visuals.selection.stroke = Stroke::new(1.0_f32, Color32::WHITE);
+    if dark {
+        visuals.selection.bg_fill = p.accent_dark;
+        visuals.selection.stroke = Stroke::new(1.0_f32, p.selection_stroke);
+    } else {
+        visuals.selection.bg_fill = p.accent_soft_strong;
+        visuals.selection.stroke = Stroke::new(1.0_f32, p.accent);
+    }
+    visuals.error_fg_color = p.err;
+    visuals.warn_fg_color = p.warn;
+    visuals.hyperlink_color = p.accent;
 
-    visuals.widgets.inactive.bg_fill = PANEL2;
-    visuals.widgets.inactive.weak_bg_fill = PANEL2;
-    visuals.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, FG);
-    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, BORDER);
+    visuals.widgets.inactive.bg_fill = p.panel2;
+    visuals.widgets.inactive.weak_bg_fill = p.panel2;
+    visuals.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, p.fg);
+    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, p.border);
     visuals.widgets.inactive.corner_radius = CornerRadius::same(8);
-    visuals.widgets.hovered.bg_fill = CARD_HOVER;
-    visuals.widgets.hovered.weak_bg_fill = CARD_HOVER;
-    visuals.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, Color32::WHITE);
-    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, ACCENT);
-    visuals.widgets.hovered.corner_radius = CornerRadius::same(8);
-    visuals.widgets.active.bg_fill = ACCENT_DARK;
-    visuals.widgets.active.weak_bg_fill = ACCENT_DARK;
-    visuals.widgets.active.fg_stroke = Stroke::new(1.0_f32, Color32::WHITE);
-    visuals.widgets.active.bg_stroke = Stroke::new(1.0_f32, ACCENT);
-    visuals.widgets.active.corner_radius = CornerRadius::same(8);
-    visuals.widgets.open.bg_fill = PANEL2;
-    visuals.widgets.open.weak_bg_fill = PANEL2;
-    visuals.widgets.open.corner_radius = CornerRadius::same(8);
-    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, BORDER);
-    visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, FG);
-    ctx.set_visuals(visuals);
 
-    let mut style = (*ctx.style()).clone();
-    style.spacing.item_spacing = egui::vec2(10.0, 6.0);
-    style.spacing.button_padding = egui::vec2(12.0, 7.0);
-    style.spacing.interact_size = egui::vec2(40.0, 32.0);
-    style.spacing.scroll = egui::style::ScrollStyle::solid();
-    style.text_styles.insert(TextStyle::Heading, FontId::new(22.0, bold_family()));
-    style.text_styles.insert(TextStyle::Body, FontId::new(14.0, FontFamily::Proportional));
-    style.text_styles.insert(TextStyle::Button, FontId::new(13.5, FontFamily::Proportional));
-    style.text_styles.insert(TextStyle::Monospace, FontId::new(12.5, FontFamily::Monospace));
-    style.text_styles.insert(TextStyle::Small, FontId::new(11.5, FontFamily::Proportional));
-    ctx.set_style(style);
+    visuals.widgets.hovered.bg_fill = p.card_hover;
+    visuals.widgets.hovered.weak_bg_fill = p.card_hover;
+    visuals.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, p.fg);
+    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, p.accent);
+    visuals.widgets.hovered.corner_radius = CornerRadius::same(8);
+
+    visuals.widgets.active.bg_fill = p.accent;
+    visuals.widgets.active.weak_bg_fill = p.accent;
+    visuals.widgets.active.fg_stroke = Stroke::new(1.0_f32, p.accent_fg);
+    visuals.widgets.active.bg_stroke = Stroke::new(1.0_f32, p.accent_hover);
+    visuals.widgets.active.corner_radius = CornerRadius::same(8);
+
+    visuals.widgets.open.bg_fill = p.panel2;
+    visuals.widgets.open.weak_bg_fill = p.panel2;
+    visuals.widgets.open.fg_stroke = Stroke::new(1.0_f32, p.fg);
+    visuals.widgets.open.bg_stroke = Stroke::new(1.0_f32, p.border);
+    visuals.widgets.open.corner_radius = CornerRadius::same(8);
+
+    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, p.border);
+    visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, p.fg);
+    visuals
+}
+
+fn setup_style(ctx: &egui::Context) {
+    ctx.set_visuals_of(egui::Theme::Dark, build_visuals(&Palette::dark(), true));
+    ctx.set_visuals_of(egui::Theme::Light, build_visuals(&Palette::light(), false));
+
+    ctx.all_styles_mut(|style| {
+        style.spacing.item_spacing = egui::vec2(10.0, 6.0);
+        style.spacing.button_padding = egui::vec2(12.0, 7.0);
+        style.spacing.interact_size = egui::vec2(40.0, 32.0);
+        style.spacing.scroll = egui::style::ScrollStyle::solid();
+        style.text_styles.insert(TextStyle::Heading, FontId::new(22.0, bold_family()));
+        style.text_styles.insert(TextStyle::Body, FontId::new(14.0, FontFamily::Proportional));
+        style.text_styles.insert(TextStyle::Button, FontId::new(13.5, FontFamily::Proportional));
+        style.text_styles.insert(TextStyle::Monospace, FontId::new(12.5, FontFamily::Monospace));
+        style.text_styles.insert(TextStyle::Small, FontId::new(11.5, FontFamily::Proportional));
+    });
 }
 
 fn card_frame() -> egui::Frame {
     egui::Frame::new()
-        .fill(CARD)
-        .stroke(Stroke::new(1.0_f32, BORDER))
+        .fill(pal().card)
+        .stroke(Stroke::new(1.0_f32, pal().border))
         .corner_radius(CornerRadius::same(12))
         .inner_margin(Margin::same(12))
 }
 
 fn section_title(ui: &mut egui::Ui, title: &str) {
-    ui.label(bold(title, 11.5, MUTED));
+    ui.label(bold(title, 11.5, pal().muted));
 }
 
 fn pill(ui: &mut egui::Ui, text: &str, color: Color32, bg: Color32) {
@@ -261,7 +454,7 @@ fn accent_button(
     width: Option<f32>,
     height: f32,
 ) -> egui::Response {
-    let fg = if enabled { ACCENT_FG } else { Color32::from_rgb(104, 122, 110) };
+    let fg = if enabled { pal().accent_fg } else { pal().disabled_fg };
     let font = bold_font(if height >= 40.0 { 15.0 } else { 12.5 });
     let galley = ui.painter().layout_no_wrap(text.to_string(), font.clone(), fg);
     let natural = galley.size().x + 30.0;
@@ -271,13 +464,13 @@ fn accent_button(
     let hovered = enabled && response.hovered();
     let pressed = enabled && response.is_pointer_button_down_on();
     let fill = if !enabled {
-        Color32::from_rgb(31, 43, 36)
+        pal().accent_disabled_bg
     } else if pressed {
-        Color32::from_rgb(21, 146, 68)
+        pal().accent_pressed
     } else if hovered {
-        ACCENT_HOVER
+        pal().accent_hover
     } else {
-        ACCENT
+        pal().accent
     };
     ui.painter()
         .rect_filled(rect, CornerRadius::same(10), fill);
@@ -297,7 +490,7 @@ fn soft_button(
     width: Option<f32>,
     height: f32,
 ) -> egui::Response {
-    let fg = if enabled { FG } else { MUTED };
+    let fg = if enabled { pal().fg } else { pal().muted };
     let font = bold_font(12.5);
     let galley = ui.painter().layout_no_wrap(text.to_string(), font.clone(), fg);
     let natural = galley.size().x + 28.0;
@@ -307,15 +500,15 @@ fn soft_button(
     let hovered = enabled && response.hovered();
     let pressed = enabled && response.is_pointer_button_down_on();
     let fill = if !enabled {
-        INPUT_BG
+        pal().input_bg
     } else if pressed {
-        Color32::from_rgb(24, 32, 43)
+        pal().soft_pressed
     } else if hovered {
-        CARD_HOVER
+        pal().card_hover
     } else {
-        PANEL2
+        pal().panel2
     };
-    let stroke_color = if hovered && enabled { ACCENT } else { BORDER };
+    let stroke_color = if hovered && enabled { pal().accent } else { pal().border };
     ui.painter()
         .rect_filled(rect, CornerRadius::same(9), fill);
     ui.painter().rect_stroke(
@@ -335,20 +528,20 @@ fn soft_button(
 
 fn chip_button(ui: &mut egui::Ui, text: &str, active: bool, enabled: bool) -> egui::Response {
     let fg = if !enabled {
-        MUTED
+        pal().muted
     } else if active {
-        ACCENT
+        pal().accent
     } else {
-        FG
+        pal().fg
     };
     let fill = if active {
-        Color32::from_rgba_unmultiplied(34, 197, 94, 34)
+        pal().accent_soft_strong
     } else {
-        INPUT_BG
+        pal().input_bg
     };
     let stroke = Stroke::new(
         1.0_f32,
-        if active && enabled { ACCENT } else { BORDER },
+        if active && enabled { pal().accent } else { pal().border },
     );
     let resp = ui.add_enabled(
         enabled,
@@ -363,6 +556,155 @@ fn chip_button(ui: &mut egui::Ui, text: &str, active: bool, enabled: bool) -> eg
 
 fn checkbox(ui: &mut egui::Ui, checked: &mut bool, text: &str, enabled: bool) -> egui::Response {
     ui.add_enabled(enabled, egui::Checkbox::new(checked, text))
+}
+
+fn modal_frame(accent_border: bool) -> egui::Frame {
+    let p = pal();
+    egui::Frame::new()
+        .fill(p.card)
+        .stroke(Stroke::new(
+            1.0_f32,
+            if accent_border { p.accent } else { p.border },
+        ))
+        .corner_radius(CornerRadius::same(14))
+        .inner_margin(Margin::same(16))
+}
+
+fn progress_bar(ui: &mut egui::Ui, frac: f32, height: f32, color: Color32) {
+    let p = pal();
+    let frac = if frac.is_finite() {
+        frac.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let (rect, _) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), height),
+        Sense::hover(),
+    );
+    ui.painter()
+        .rect_filled(rect, CornerRadius::same((height / 2.0) as u8), p.track_bg);
+    if frac > 0.0 {
+        let mut fill_w = rect.width() * frac;
+        if fill_w < height {
+            fill_w = height.min(rect.width());
+        }
+        let fill_rect = Rect::from_min_size(rect.min, egui::vec2(fill_w, rect.height()));
+        ui.painter()
+            .rect_filled(fill_rect, CornerRadius::same((height / 2.0) as u8), color);
+    }
+}
+
+fn format_eta(seconds: f64) -> String {
+    if !seconds.is_finite() || seconds < 0.0 {
+        return "…".into();
+    }
+    if seconds < 60.0 {
+        format!("{:.0} с", seconds.ceil())
+    } else if seconds < 3600.0 {
+        format!("{:.0}:{:02}", (seconds / 60.0).floor(), (seconds % 60.0).floor())
+    } else {
+        format!("{:.0} ч", seconds / 3600.0)
+    }
+}
+
+fn strip_md_inline(input: &str) -> String {
+    let chars: Vec<char> = input.chars().collect();
+    let mut out = String::new();
+    let mut i = 0usize;
+    while i < chars.len() {
+        match chars[i] {
+            '!' if i + 1 < chars.len() && chars[i + 1] == '[' => {
+                i += 2;
+            }
+            '[' => {
+                if let Some(rel_close) = chars[i + 1..].iter().position(|&c| c == ']') {
+                    let close = i + 1 + rel_close;
+                    if close + 1 < chars.len() && chars[close + 1] == '(' {
+                        if let Some(rel_paren) = chars[close + 2..].iter().position(|&c| c == ')') {
+                            let end = close + 2 + rel_paren;
+                            for &c in &chars[i + 1..close] {
+                                out.push(c);
+                            }
+                            i = end + 1;
+                            continue;
+                        }
+                    }
+                }
+                i += 1;
+            }
+            '`' | '*' | '_' | '#' | '>' => {
+                i += 1;
+            }
+            c => {
+                out.push(c);
+                i += 1;
+            }
+        }
+    }
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn release_summary(notes: &str, max_items: usize, max_chars: usize) -> Vec<String> {
+    let mut bullets: Vec<String> = Vec::new();
+    let mut prose: Vec<String> = Vec::new();
+    let mut in_code = false;
+    for raw in notes.lines() {
+        let line = raw.trim();
+        if line.starts_with("```") {
+            in_code = !in_code;
+            continue;
+        }
+        if in_code
+            || line.is_empty()
+            || line.starts_with('#')
+            || line.starts_with("![")
+            || line.starts_with("---")
+            || line.starts_with("===")
+            || line.starts_with("|")
+            || line.starts_with('<')
+        {
+            continue;
+        }
+        let bullet = if let Some(rest) = line.strip_prefix("- ") {
+            Some(rest)
+        } else if let Some(rest) = line.strip_prefix("* ") {
+            Some(rest)
+        } else if let Some(rest) = line.strip_prefix("• ") {
+            Some(rest)
+        } else {
+            None
+        };
+        if let Some(rest) = bullet {
+            let clean = strip_md_inline(rest);
+            if clean.chars().count() >= 8 && !bullets.contains(&clean) {
+                bullets.push(clean);
+            }
+        } else {
+            let clean = strip_md_inline(line);
+            if clean.chars().count() >= 24 && !prose.contains(&clean) {
+                prose.push(clean);
+            }
+        }
+    }
+    let source = if bullets.is_empty() { prose } else { bullets };
+    let mut out = Vec::new();
+    let mut total = 0usize;
+    for raw in source {
+        let mut item: String = raw.chars().take(150).collect();
+        if raw.chars().count() > 150 {
+            item.push('…');
+        }
+        let len = item.chars().count();
+        if !out.is_empty() && total + len > max_chars {
+            break;
+        }
+        total += len;
+        out.push(item);
+        if out.len() >= max_items {
+            break;
+        }
+    }
+    out
 }
 
 pub struct V2tApp {
@@ -409,13 +751,20 @@ pub struct V2tApp {
     dialog: Option<(String, String)>,
     confirm_delete: Option<String>,
     icon_tex: egui::TextureHandle,
+    theme_mode: ThemeMode,
+    resolved_theme: egui::Theme,
 
     update_checking: bool,
     update_offer: Option<crate::update::UpdateInfo>,
+    update_banner: Option<crate::update::UpdateInfo>,
     updating: bool,
+    update_target_version: String,
     update_progress: f32,
     update_stage: String,
     update_detail: String,
+    update_done_bytes: Option<u64>,
+    update_total_bytes: Option<u64>,
+    update_download_started: Option<Instant>,
     update_cancel: Arc<AtomicBool>,
     close_after_update: bool,
 }
@@ -426,6 +775,8 @@ impl V2tApp {
         setup_style(&cc.egui_ctx);
 
         let cfg = Config::load();
+        let theme_mode = ThemeMode::from_config(&cfg.theme);
+        let resolved_theme = apply_theme(&cc.egui_ctx, theme_mode);
         let models = models::models();
         let selected_model = if models.iter().any(|m| m.id == cfg.model) {
             cfg.model.clone()
@@ -482,12 +833,19 @@ impl V2tApp {
             dialog: None,
             confirm_delete: None,
             icon_tex,
+            theme_mode,
+            resolved_theme,
             update_checking: false,
             update_offer: None,
+            update_banner: None,
             updating: false,
+            update_target_version: String::new(),
             update_progress: 0.0,
             update_stage: String::new(),
             update_detail: String::new(),
+            update_done_bytes: None,
+            update_total_bytes: None,
+            update_download_started: None,
             update_cancel: Arc::new(AtomicBool::new(false)),
             close_after_update: false,
         };
@@ -512,6 +870,18 @@ impl V2tApp {
         worker::spawn_gpu_detect(tx.clone(), ctx.clone());
         worker::spawn_update_check(tx, ctx, false);
         app
+    }
+
+    fn set_theme_mode(&mut self, ctx: &egui::Context, mode: ThemeMode) {
+        if self.theme_mode == mode {
+            return;
+        }
+        self.theme_mode = mode;
+        self.cfg.theme = mode.as_str().to_string();
+        self.resolved_theme = apply_theme(ctx, mode);
+        self.cfg.save();
+        self.append_log(&format!("Тема оформления: {}.", mode.label()));
+        ctx.request_repaint();
     }
 
     fn append_log(&mut self, msg: &str) {
@@ -764,11 +1134,16 @@ impl V2tApp {
             return;
         }
         self.update_offer = None;
+        self.update_banner = None;
         self.updating = true;
         self.close_after_update = false;
+        self.update_target_version = info.version.clone();
         self.update_progress = 0.0;
         self.update_stage = "Скачивание обновления…".into();
         self.update_detail.clear();
+        self.update_done_bytes = None;
+        self.update_total_bytes = None;
+        self.update_download_started = Some(Instant::now());
         self.update_cancel = Arc::new(AtomicBool::new(false));
         self.append_log(&format!("Начато обновление до версии V2T {}.", info.version));
         worker::spawn_update_install(
@@ -909,8 +1284,14 @@ impl V2tApp {
                         info.version,
                         env!("CARGO_PKG_VERSION")
                     ));
-                    self.update_offer = Some(info);
+                    if manual {
+                        self.update_banner = None;
+                        self.update_offer = Some(info);
+                    } else {
+                        self.update_banner = Some(info);
+                    }
                 } else if manual {
+                    self.update_banner = None;
                     if outcome.newer {
                         self.set_dialog(
                             "Обновление",
@@ -957,8 +1338,14 @@ impl V2tApp {
                 stage,
                 detail,
                 progress,
+                done,
+                total,
             } => {
                 if let Some(s) = stage {
+                    if !s.contains("Скачивание") && !s.contains("Отмена") {
+                        self.update_done_bytes = None;
+                        self.update_total_bytes = None;
+                    }
                     self.update_stage = s;
                 }
                 if let Some(d) = detail {
@@ -967,10 +1354,18 @@ impl V2tApp {
                 if let Some(p) = progress {
                     self.update_progress = p.clamp(0.0, 1.0);
                 }
+                if let Some(d) = done {
+                    self.update_done_bytes = Some(d);
+                }
+                if let Some(t) = total {
+                    self.update_total_bytes = Some(t);
+                }
             }
             Event::UpdateDone { message, close } => {
                 self.updating = false;
                 self.update_progress = 1.0;
+                self.update_done_bytes = None;
+                self.update_total_bytes = None;
                 self.append_log(&message);
                 if close {
                     self.close_after_update = true;
@@ -980,6 +1375,8 @@ impl V2tApp {
             }
             Event::UpdateError(msg) => {
                 self.updating = false;
+                self.update_done_bytes = None;
+                self.update_total_bytes = None;
                 self.append_log(&format!("Ошибка обновления: {msg}"));
                 self.set_dialog("Ошибка обновления", msg);
             }
@@ -1036,22 +1433,22 @@ impl V2tApp {
             ui.add_space(4.0);
             ui.vertical(|ui| {
                 ui.add_space(2.0);
-                ui.label(bold("V2T", 22.0, FG));
+                ui.label(bold("V2T", 22.0, pal().fg));
                 ui.label(
                     RichText::new("Видео и аудио → текст и субтитры · офлайн")
                         .size(11.5)
-                        .color(MUTED),
+                        .color(pal().muted),
                 );
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let backend = crate::engine::gpu_backend();
-                let green_bg = Color32::from_rgba_unmultiplied(34, 197, 94, 26);
+                let green_bg = pal().accent_soft;
                 let is_whisper = self.selected_spec().engine == EngineKind::Whisper;
                 let gpu_active = self.use_gpu && !backend.is_empty() && is_whisper;
                 let (text, color, bg) = if !self.gpu_done {
-                    ("Проверка GPU…".to_string(), MUTED, PANEL2)
+                    ("Проверка GPU…".to_string(), pal().muted, pal().panel2)
                 } else if !gpu_active {
-                    ("CPU-режим".to_string(), MUTED, PANEL2)
+                    ("CPU-режим".to_string(), pal().muted, pal().panel2)
                 } else if let Some(g) = &self.gpu {
                     (
                         format!(
@@ -1060,7 +1457,7 @@ impl V2tApp {
                             backend,
                             g.vram_mb as f64 / 1024.0
                         ),
-                        ACCENT,
+                        pal().accent,
                         green_bg,
                     )
                 } else if cfg!(target_os = "macos") {
@@ -1070,18 +1467,18 @@ impl V2tApp {
                         } else {
                             "macOS · Metal".to_string()
                         },
-                        ACCENT,
+                        pal().accent,
                         green_bg,
                     )
                 } else {
-                    (format!("{} · GPU", backend), ACCENT, green_bg)
+                    (format!("{} · GPU", backend), pal().accent, green_bg)
                 };
                 pill(ui, &text, color, bg);
                 pill(
                     ui,
                     "офлайн",
-                    Color32::from_rgb(125, 211, 252),
-                    Color32::from_rgba_unmultiplied(56, 189, 248, 26),
+                    pal().info,
+                    pal().info_soft,
                 );
                 let can_check = !self.update_checking && !self.updating && !self.busy;
                 let check_label = if self.update_checking {
@@ -1091,6 +1488,68 @@ impl V2tApp {
                 };
                 if soft_button(ui, check_label, can_check, Some(176.0), 30.0).clicked() {
                     self.check_updates(ctx);
+                }
+                let mut selected_theme = self.theme_mode;
+                let mut theme_changed = false;
+                ui.add_enabled_ui(!self.updating, |ui| {
+                    egui::ComboBox::from_id_salt("theme_combo")
+                        .selected_text(
+                            RichText::new(format!("Тема: {}", selected_theme.label()))
+                                .size(12.5)
+                                .color(pal().fg),
+                        )
+                        .width(132.0)
+                        .show_ui(ui, |ui| {
+                            for mode in [ThemeMode::Dark, ThemeMode::Light, ThemeMode::System] {
+                                if ui
+                                    .selectable_value(
+                                        &mut selected_theme,
+                                        mode,
+                                        mode.label(),
+                                    )
+                                    .changed()
+                                {
+                                    theme_changed = true;
+                                }
+                            }
+                        });
+                });
+                if theme_changed {
+                    self.set_theme_mode(ctx, selected_theme);
+                }
+            });
+        });
+    }
+
+    fn ui_update_banner(
+        &mut self,
+        ui: &mut egui::Ui,
+        ctx: &egui::Context,
+        info: &crate::update::UpdateInfo,
+    ) {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("●").size(12.0).color(pal().accent));
+            ui.label(bold(
+                &format!("Доступно обновление V2T {}", info.version),
+                12.5,
+                pal().fg,
+            ));
+            ui.label(
+                RichText::new(format!("установлена {}", env!("CARGO_PKG_VERSION")))
+                    .size(11.5)
+                    .color(pal().muted),
+            );
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if soft_button(ui, "×", true, Some(28.0), 26.0).clicked() {
+                    self.update_banner = None;
+                }
+                if soft_button(ui, "Подробнее", true, Some(96.0), 26.0).clicked() {
+                    self.update_banner = None;
+                    self.update_offer = Some(info.clone());
+                }
+                let can_install = !self.busy && !self.updating && !self.update_checking;
+                if accent_button(ui, "Обновить", can_install, Some(92.0), 26.0).clicked() {
+                    self.start_update_install(ctx, info.clone());
                 }
             });
         });
@@ -1117,10 +1576,10 @@ impl V2tApp {
                         } else {
                             parts.push("нет звука".into());
                         }
-                        let color = if info.has_audio { MUTED } else { ERR };
+                        let color = if info.has_audio { pal().muted } else { pal().err };
                         ui.label(RichText::new(parts.join(" · ")).size(11.5).color(color));
                     } else if !self.probe_path.is_empty() {
-                        ui.label(RichText::new("чтение…").size(11.5).color(MUTED));
+                        ui.label(RichText::new("чтение…").size(11.5).color(pal().muted));
                     }
                 });
             });
@@ -1141,12 +1600,12 @@ impl V2tApp {
             ui.add_space(2.0);
             let hovering = !ctx.input(|i| i.raw.hovered_files.is_empty());
             if hovering {
-                ui.label(bold("Отпустите файл, чтобы выбрать", 12.0, ACCENT));
+                ui.label(bold("Отпустите файл, чтобы выбрать", 12.0, pal().accent));
             } else {
                 ui.label(
                     RichText::new("Можно перетащить файл прямо в окно программы")
                         .size(11.5)
-                        .color(MUTED),
+                        .color(pal().muted),
                 );
             }
         });
@@ -1164,7 +1623,7 @@ impl V2tApp {
                 .clone();
             ui.add_enabled_ui(!self.busy, |ui| {
                 egui::ComboBox::from_id_salt("model_combo")
-                    .selected_text(RichText::new(current_label).size(13.0).color(FG))
+                    .selected_text(RichText::new(current_label).size(13.0).color(pal().fg))
                     .width(ui.available_width())
                     .show_ui(ui, |ui| {
                         for m in &models {
@@ -1181,7 +1640,7 @@ impl V2tApp {
             ui.label(
                 RichText::new(spec.description)
                     .size(11.5)
-                    .color(MUTED),
+                    .color(pal().muted),
             );
             ui.add_space(4.0);
             ui.horizontal(|ui| {
@@ -1189,15 +1648,15 @@ impl V2tApp {
                     pill(
                         ui,
                         "скачана",
-                        ACCENT,
-                        Color32::from_rgba_unmultiplied(34, 197, 94, 26),
+                        pal().accent,
+                        pal().accent_soft,
                     );
                 } else {
                     pill(
                         ui,
                         &format!("не скачана · ~{:.1} ГБ", spec.size_mb / 1024.0),
-                        WARN,
-                        Color32::from_rgba_unmultiplied(251, 191, 36, 22),
+                        pal().warn,
+                        pal().warn_soft,
                     );
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -1265,7 +1724,7 @@ impl V2tApp {
             }
 
             ui.columns(2, |cols| {
-                cols[0].label(bold("ЯЗЫК", 11.0, MUTED));
+                cols[0].label(bold("ЯЗЫК", 11.0, pal().muted));
                 cols[0].add_enabled_ui(!busy, |ui| {
                     egui::ComboBox::from_id_salt("lang_combo")
                         .selected_text(RichText::new(lang_label(&self.selected_language)).size(13.0))
@@ -1280,7 +1739,7 @@ impl V2tApp {
                             }
                         });
                 });
-                cols[1].label(bold("РЕЖИМ", 11.0, MUTED));
+                cols[1].label(bold("РЕЖИМ", 11.0, pal().muted));
                 cols[1].add_enabled_ui(!busy && supports_translate, |ui| {
                     egui::ComboBox::from_id_salt("task_combo")
                         .selected_text(
@@ -1308,7 +1767,7 @@ impl V2tApp {
             });
 
             ui.add_space(2.0);
-            ui.label(bold("ФОРМАТЫ", 11.0, MUTED));
+            ui.label(bold("ФОРМАТЫ", 11.0, pal().muted));
             ui.horizontal_wrapped(|ui| {
                 if chip_button(ui, "TXT", self.fmt_txt, !busy).clicked() {
                     self.fmt_txt = !self.fmt_txt;
@@ -1325,7 +1784,7 @@ impl V2tApp {
             });
 
             ui.add_space(2.0);
-            ui.label(bold("СОХРАНЯТЬ", 11.0, MUTED));
+            ui.label(bold("СОХРАНЯТЬ", 11.0, pal().muted));
             ui.horizontal(|ui| {
                 ui.add_enabled_ui(!busy, |ui| {
                     ui.radio_value(
@@ -1358,13 +1817,13 @@ impl V2tApp {
             ui.add_space(4.0);
             ui.separator();
             ui.add_space(2.0);
-            egui::CollapsingHeader::new(bold("Дополнительные настройки", 13.0, FG))
+            egui::CollapsingHeader::new(bold("Дополнительные настройки", 13.0, pal().fg))
                 .default_open(false)
                 .show(ui, |ui| {
                     ui.label(
                         RichText::new("Базовые")
                             .size(11.0)
-                            .color(MUTED),
+                            .color(pal().muted),
                     );
                     checkbox(
                         ui,
@@ -1379,7 +1838,7 @@ impl V2tApp {
                         );
                     });
                     ui.add_space(4.0);
-                    ui.label(RichText::new("Whisper").size(11.0).color(MUTED));
+                    ui.label(RichText::new("Whisper").size(11.0).color(pal().muted));
                     checkbox(
                         ui,
                         &mut self.flash_attn,
@@ -1401,7 +1860,7 @@ impl V2tApp {
                         );
                     });
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new("Beam").size(12.0).color(MUTED));
+                        ui.label(RichText::new("Beam").size(12.0).color(pal().muted));
                         ui.add_enabled_ui(!busy && is_whisper, |ui| {
                             egui::ComboBox::from_id_salt("beam_combo")
                                 .selected_text(self.beam_size.to_string())
@@ -1414,7 +1873,7 @@ impl V2tApp {
                         });
                     });
                     if is_gigaam {
-                        ui.label(RichText::new("GigaAM").size(11.0).color(MUTED));
+                        ui.label(RichText::new("GigaAM").size(11.0).color(pal().muted));
                         ui.add_enabled_ui(!busy, |ui| {
                             ui.add(
                                 egui::Slider::new(&mut self.gigaam_chunk_sec, 5..=29)
@@ -1423,9 +1882,9 @@ impl V2tApp {
                         });
                     }
                     ui.add_space(4.0);
-                    ui.label(RichText::new("Ресурсы").size(11.0).color(MUTED));
+                    ui.label(RichText::new("Ресурсы").size(11.0).color(pal().muted));
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new("Потоки CPU").size(12.0).color(MUTED));
+                        ui.label(RichText::new("Потоки CPU").size(12.0).color(pal().muted));
                         ui.add_enabled_ui(!busy, |ui| {
                             let txt = if self.threads == 0 {
                                 "Авто".to_string()
@@ -1494,21 +1953,21 @@ impl V2tApp {
                 .clamp(0.0, 1.0);
             let frac = if frac.is_finite() { frac } else { 0.0 };
             let stage_color = match self.stage.as_str() {
-                "Готово" => ACCENT,
-                "Ошибка" => ERR,
-                "Отменено" => MUTED,
-                _ => FG,
+                "Готово" => pal().accent,
+                "Ошибка" => pal().err,
+                "Отменено" => pal().muted,
+                _ => pal().fg,
             };
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
                     ui.label(bold(&self.stage, 17.0, stage_color));
                     if !self.detail.is_empty() {
-                        ui.label(RichText::new(&self.detail).size(12.0).color(MUTED));
+                        ui.label(RichText::new(&self.detail).size(12.0).color(pal().muted));
                     }
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let pct = (frac * 100.0).round() as i32;
-                    ui.label(bold(&format!("{pct}%"), 22.0, ACCENT));
+                    ui.label(bold(&format!("{pct}%"), 22.0, pal().accent));
                 });
             });
             ui.add_space(10.0);
@@ -1517,7 +1976,7 @@ impl V2tApp {
                 Sense::hover(),
             );
             ui.painter()
-                .rect_filled(rect, CornerRadius::same(5), INPUT_BG);
+                .rect_filled(rect, CornerRadius::same(5), pal().input_bg);
             if frac > 0.0 {
                 let mut fill_w = rect.width() * frac;
                 if fill_w < 10.0 {
@@ -1528,7 +1987,7 @@ impl V2tApp {
                 ui.painter().rect_filled(
                     fill_rect,
                     CornerRadius::same(5),
-                    if self.stage == "Ошибка" { ERR } else { ACCENT },
+                    if self.stage == "Ошибка" { pal().err } else { pal().accent },
                 );
             }
         });
@@ -1540,12 +1999,12 @@ impl V2tApp {
         ui.horizontal(|ui| {
             let tab_fill = |active: bool| {
                 if active {
-                    ACCENT
+                    pal().accent
                 } else {
-                    CARD
+                    pal().card
                 }
             };
-            let tab_fg = |active: bool| if active { ACCENT_FG } else { MUTED };
+            let tab_fg = |active: bool| if active { pal().accent_fg } else { pal().muted };
             if ui
                 .add(
                     egui::Button::new(
@@ -1554,7 +2013,7 @@ impl V2tApp {
                             .color(tab_fg(tab == 0)),
                     )
                     .fill(tab_fill(tab == 0))
-                    .stroke(Stroke::new(1.0_f32, if tab == 0 { ACCENT } else { BORDER }))
+                    .stroke(Stroke::new(1.0_f32, if tab == 0 { pal().accent } else { pal().border }))
                     .corner_radius(CornerRadius::same(8))
                     .min_size(egui::vec2(104.0, 32.0)),
                 )
@@ -1570,7 +2029,7 @@ impl V2tApp {
                             .color(tab_fg(tab == 1)),
                     )
                     .fill(tab_fill(tab == 1))
-                    .stroke(Stroke::new(1.0_f32, if tab == 1 { ACCENT } else { BORDER }))
+                    .stroke(Stroke::new(1.0_f32, if tab == 1 { pal().accent } else { pal().border }))
                     .corner_radius(CornerRadius::same(8))
                     .min_size(egui::vec2(92.0, 32.0)),
                 )
@@ -1593,8 +2052,8 @@ impl V2tApp {
             &mut self.logs
         };
         egui::Frame::new()
-            .fill(INPUT_BG)
-            .stroke(Stroke::new(1.0_f32, BORDER))
+            .fill(pal().input_bg)
+            .stroke(Stroke::new(1.0_f32, pal().border))
             .corner_radius(CornerRadius::same(12))
             .inner_margin(Margin::same(12))
             .show(ui, |ui| {
@@ -1613,7 +2072,7 @@ impl V2tApp {
                                 ui.label(
                                     RichText::new("Здесь появится расшифровка")
                                         .font(bold_font(16.0))
-                                        .color(MUTED),
+                                        .color(pal().muted),
                                 );
                                 ui.add_space(4.0);
                                 ui.label(
@@ -1621,7 +2080,7 @@ impl V2tApp {
                                         "Выберите видео или аудио слева, проверьте модель и нажмите «Транскрибировать»",
                                     )
                                     .size(12.5)
-                                    .color(Color32::from_rgb(106, 117, 136)),
+                                    .color(pal().placeholder),
                                 );
                             });
                         } else {
@@ -1631,9 +2090,9 @@ impl V2tApp {
                                 TextStyle::Monospace
                             };
                             let color = if tab == 0 {
-                                FG
+                                pal().fg
                             } else {
-                                Color32::from_rgb(166, 178, 196)
+                                pal().log_text
                             };
                             let width = ui.available_width().max(100.0);
                             ui.add(
@@ -1663,197 +2122,240 @@ impl V2tApp {
                 env!("CARGO_PKG_VERSION")
             ))
             .size(11.0)
-            .color(MUTED),
+            .color(pal().muted),
         );
     }
 
     fn show_dialogs(&mut self, ctx: &egui::Context) {
         if let Some(info) = self.update_offer.clone() {
             let can_install = !self.busy && !self.updating && !self.update_checking;
-            egui::Window::new("Доступно обновление")
+            egui::Window::new("update_offer_window")
+                .title_bar(false)
                 .collapsible(false)
                 .resizable(false)
                 .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
-                .frame(
-                    egui::Frame::new()
-                        .fill(CARD)
-                        .stroke(Stroke::new(1.0_f32, ACCENT))
-                        .corner_radius(CornerRadius::same(14))
-                        .inner_margin(Margin::same(18)),
-                )
+                .frame(modal_frame(true))
                 .show(ctx, |ui| {
-                    ui.set_max_width(500.0);
-                    ui.label(bold(
-                        &format!("Вышла новая версия V2T {}", info.version),
-                        16.0,
-                        ACCENT,
-                    ));
-                    ui.add_space(4.0);
+                    ui.set_width(400.0);
+                    ui.horizontal(|ui| {
+                        ui.label(bold(
+                            &format!("Доступно обновление V2T {}", info.version),
+                            16.0,
+                            pal().accent,
+                        ));
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if soft_button(ui, "×", true, Some(28.0), 26.0).clicked() {
+                                self.update_offer = None;
+                            }
+                        });
+                    });
+                    ui.add_space(2.0);
                     ui.label(
                         RichText::new(format!(
-                            "У вас установлена версия {}. Доступно обновление с GitHub Releases.",
+                            "Установлена версия {}. Новая версия уже опубликована на GitHub Releases.",
                             env!("CARGO_PKG_VERSION")
                         ))
-                        .size(13.0)
-                        .color(FG),
+                        .size(12.5)
+                        .color(pal().fg),
                     );
-                    if !info.notes.trim().is_empty() {
-                        ui.add_space(6.0);
+                    let summary = release_summary(&info.notes, 3, 300);
+                    if !summary.is_empty() {
+                        ui.add_space(8.0);
                         egui::Frame::new()
-                            .fill(INPUT_BG)
-                            .stroke(Stroke::new(1.0_f32, BORDER))
+                            .fill(pal().input_bg)
+                            .stroke(Stroke::new(1.0_f32, pal().border))
                             .corner_radius(CornerRadius::same(8))
-                            .inner_margin(Margin::same(8))
+                            .inner_margin(Margin::same(10))
                             .show(ui, |ui| {
                                 ui.set_width(ui.available_width());
-                                egui::ScrollArea::vertical()
-                                    .id_salt("update_notes_scroll")
-                                    .max_height(130.0)
-                                    .auto_shrink([false, true])
-                                    .show(ui, |ui| {
-                                        ui.label(
-                                            RichText::new(info.notes.trim())
-                                                .size(11.5)
-                                                .color(MUTED),
-                                        );
-                                    });
+                                ui.label(bold("Что нового", 11.0, pal().muted));
+                                ui.add_space(3.0);
+                                for line in &summary {
+                                    ui.label(
+                                        RichText::new(format!("• {line}"))
+                                            .size(12.0)
+                                            .color(pal().fg),
+                                    );
+                                }
                             });
                     }
-                    ui.add_space(6.0);
+                    ui.add_space(8.0);
                     let size = if info.asset_size > 0 {
                         format!("{:.1} МБ", info.asset_size as f64 / (1024.0 * 1024.0))
                     } else {
-                        "размер неизвестен".into()
+                        "размер уточняется".into()
                     };
                     ui.label(
-                        RichText::new(format!("Файл: {} · {}", info.asset_name, size))
+                        RichText::new(format!("Установщик: {} · {}", info.asset_name, size))
                             .size(11.5)
-                            .color(MUTED),
+                            .color(pal().muted),
                     );
+                    ui.add_space(4.0);
                     ui.label(
                         RichText::new(
-                            "Скачать и установить обновление? Приложение загрузит файл, проверит его SHA-256, установит обновление и перезапустится.",
+                            "Он будет скачан с GitHub, проверен по SHA-256 и установлен. V2T перезапустится; настройки, модели, журнал и результаты сохранятся.",
                         )
-                        .size(12.0)
-                        .color(FG),
+                        .size(11.5)
+                        .color(pal().muted),
                     );
+                    if !can_install && self.busy {
+                        ui.add_space(4.0);
+                        ui.label(
+                            RichText::new(
+                                "Дождитесь завершения текущей операции, чтобы установить обновление.",
+                            )
+                            .size(11.0)
+                            .color(pal().warn),
+                        );
+                    }
                     ui.add_space(10.0);
                     ui.horizontal(|ui| {
                         if accent_button(
                             ui,
-                            "Скачать и установить",
+                            &format!("Обновить до {}", info.version),
                             can_install,
-                            Some(190.0),
+                            Some(168.0),
                             36.0,
                         )
                         .clicked()
                         {
                             self.start_update_install(ctx, info.clone());
                         }
-                        if soft_button(ui, "Позже", true, Some(96.0), 36.0).clicked() {
+                        if soft_button(ui, "Позже", true, Some(80.0), 36.0).clicked() {
                             self.update_offer = None;
                         }
-                        if soft_button(ui, "Страница релиза", true, Some(150.0), 36.0).clicked() {
+                        if soft_button(ui, "Страница релиза", true, Some(148.0), 36.0).clicked() {
                             crate::update::open_url(&info.release_url);
                         }
                     });
-                    if !can_install && self.busy {
-                        ui.label(
-                            RichText::new("Дождитесь завершения текущей операции, чтобы установить обновление.")
-                                .size(11.0)
-                                .color(WARN),
-                        );
-                    }
                 });
         }
         if self.updating {
-            egui::Window::new("Обновление V2T")
+            egui::Window::new("update_progress_window")
+                .title_bar(false)
                 .collapsible(false)
                 .resizable(false)
                 .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
-                .frame(
-                    egui::Frame::new()
-                        .fill(CARD)
-                        .stroke(Stroke::new(1.0_f32, BORDER))
-                        .corner_radius(CornerRadius::same(14))
-                        .inner_margin(Margin::same(18)),
-                )
+                .frame(modal_frame(false))
                 .show(ctx, |ui| {
-                    ui.set_max_width(460.0);
-                    ui.label(bold(&self.update_stage, 15.0, FG));
-                    ui.add_space(6.0);
-                    ui.add(
-                        egui::ProgressBar::new(self.update_progress)
-                            .desired_width(430.0)
-                            .show_percentage(),
+                    ui.set_width(360.0);
+                    let title = if self.update_target_version.is_empty() {
+                        "Обновление V2T".to_string()
+                    } else {
+                        format!("Обновление V2T {}", self.update_target_version)
+                    };
+                    ui.horizontal(|ui| {
+                        ui.label(bold(&title, 15.0, pal().fg));
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            ui.label(
+                                RichText::new(format!("{:.0}%", self.update_progress * 100.0))
+                                    .font(bold_font(15.0))
+                                    .color(pal().accent),
+                            );
+                        });
+                    });
+                    ui.add_space(2.0);
+                    ui.label(
+                        RichText::new(&self.update_stage)
+                            .size(12.0)
+                            .color(pal().muted),
                     );
-                    if !self.update_detail.is_empty() {
-                        ui.add_space(2.0);
-                        ui.label(RichText::new(&self.update_detail).size(11.5).color(MUTED));
-                    }
                     ui.add_space(8.0);
+                    progress_bar(ui, self.update_progress, 10.0, pal().accent);
+                    ui.add_space(6.0);
+                    if let (Some(done), Some(total)) =
+                        (self.update_done_bytes, self.update_total_bytes)
+                    {
+                        let mut detail = format!(
+                            "{} / {}",
+                            crate::download::human_size(done),
+                            crate::download::human_size(total)
+                        );
+                        if let Some(started) = self.update_download_started {
+                            let secs = started.elapsed().as_secs_f64().max(0.1);
+                            let speed = done as f64 / secs;
+                            if speed > 1.0 {
+                                detail.push_str(&format!(
+                                    " · {}/с",
+                                    crate::download::human_size(speed as u64)
+                                ));
+                                if total > done {
+                                    let eta = (total - done) as f64 / speed;
+                                    detail.push_str(&format!(" · осталось ~{}", format_eta(eta)));
+                                }
+                            }
+                        }
+                        ui.label(RichText::new(detail).size(11.5).color(pal().muted));
+                    } else if !self.update_detail.is_empty() {
+                        ui.label(
+                            RichText::new(&self.update_detail)
+                                .size(11.5)
+                                .color(pal().muted),
+                        );
+                    }
+                    ui.add_space(10.0);
                     let can_cancel = self.update_progress < 0.8;
                     if can_cancel {
-                        if soft_button(ui, "Отменить загрузку", true, Some(160.0), 34.0).clicked()
+                        if soft_button(ui, "Отменить загрузку", true, Some(152.0), 34.0).clicked()
                         {
                             self.update_cancel.store(true, Ordering::Relaxed);
                             self.update_stage = "Отмена…".into();
                         }
                     } else {
                         ui.label(
-                            RichText::new("Идёт установка обновления, не закрывайте приложение…")
-                                .size(11.5)
-                                .color(MUTED),
+                            RichText::new(
+                                "Проверка SHA-256 и установка. Не закрывайте приложение…",
+                            )
+                            .size(11.5)
+                            .color(pal().muted),
                         );
                     }
                 });
         }
         if let Some((title, text)) = self.dialog.clone() {
-            egui::Window::new(title)
+            egui::Window::new("v2t_message_dialog")
+                .title_bar(false)
                 .collapsible(false)
                 .resizable(false)
                 .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
-                .frame(
-                    egui::Frame::new()
-                        .fill(CARD)
-                        .stroke(Stroke::new(1.0_f32, BORDER))
-                        .corner_radius(CornerRadius::same(14))
-                        .inner_margin(Margin::same(18)),
-                )
+                .frame(modal_frame(false))
                 .show(ctx, |ui| {
-                    ui.set_max_width(460.0);
-                    ui.label(RichText::new(text).size(13.5).color(FG));
+                    ui.set_width(340.0);
+                    ui.label(bold(&title, 15.0, pal().fg));
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(text).size(12.5).color(pal().fg));
                     ui.add_space(10.0);
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if accent_button(ui, "OK", true, Some(88.0), 34.0).clicked() {
-                            self.dialog = None;
-                        }
-                    });
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(ui.available_width(), 34.0),
+                        Layout::right_to_left(Align::Center),
+                        |ui| {
+                            if accent_button(ui, "OK", true, Some(88.0), 34.0).clicked() {
+                                self.dialog = None;
+                            }
+                        },
+                    );
                 });
         }
         if let Some(id) = self.confirm_delete.clone() {
             let label = models::find_model(&id)
                 .map(|m| m.label)
                 .unwrap_or_else(|| id.clone());
-            egui::Window::new("Удалить модель")
+            egui::Window::new("v2t_confirm_delete")
+                .title_bar(false)
                 .collapsible(false)
                 .resizable(false)
                 .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
-                .frame(
-                    egui::Frame::new()
-                        .fill(CARD)
-                        .stroke(Stroke::new(1.0_f32, BORDER))
-                        .corner_radius(CornerRadius::same(14))
-                        .inner_margin(Margin::same(18)),
-                )
+                .frame(modal_frame(false))
                 .show(ctx, |ui| {
-                    ui.set_max_width(430.0);
+                    ui.set_width(340.0);
+                    ui.label(bold("Удалить модель", 15.0, pal().fg));
+                    ui.add_space(4.0);
                     ui.label(
                         RichText::new(format!(
                             "Удалить файлы модели с диска?\n\n{label}\n\nЕё можно будет скачать снова."
                         ))
-                        .size(13.5)
-                        .color(FG),
+                        .size(12.5)
+                        .color(pal().fg),
                     );
                     ui.add_space(10.0);
                     ui.horizontal(|ui| {
@@ -1872,6 +2374,14 @@ impl V2tApp {
 impl eframe::App for V2tApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll_events();
+        if self.theme_mode == ThemeMode::System {
+            let active = resolved_theme(ctx, ThemeMode::System);
+            if active != self.resolved_theme {
+                self.resolved_theme = active;
+                set_active_palette(palette_for(active));
+                ctx.request_repaint();
+            }
+        }
         if self.close_after_update {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             return;
@@ -1894,18 +2404,31 @@ impl eframe::App for V2tApp {
         egui::TopBottomPanel::top("top_bar")
             .frame(
                 egui::Frame::new()
-                    .fill(PANEL)
-                    .stroke(Stroke::new(1.0_f32, BORDER))
+                    .fill(pal().panel)
+                    .stroke(Stroke::new(1.0_f32, pal().border))
                     .inner_margin(Margin::symmetric(16, 8)),
             )
             .show(ctx, |ui| {
                 self.ui_top(ui, ctx);
             });
 
+        if let Some(info) = self.update_banner.clone() {
+            egui::TopBottomPanel::top("update_banner")
+                .frame(
+                    egui::Frame::new()
+                        .fill(pal().panel)
+                        .stroke(Stroke::new(1.0_f32, pal().border))
+                        .inner_margin(Margin::symmetric(16, 6)),
+                )
+                .show(ctx, |ui| {
+                    self.ui_update_banner(ui, ctx, &info);
+                });
+        }
+
         egui::TopBottomPanel::bottom("footer_bar")
             .frame(
                 egui::Frame::new()
-                    .fill(BG)
+                    .fill(pal().bg)
                     .inner_margin(Margin::symmetric(16, 3)),
             )
             .show(ctx, |ui| {
@@ -1915,12 +2438,12 @@ impl eframe::App for V2tApp {
         egui::SidePanel::left("sidebar")
             .resizable(false)
             .exact_width(410.0)
-            .frame(egui::Frame::new().fill(BG).inner_margin(Margin::ZERO))
+            .frame(egui::Frame::new().fill(pal().bg).inner_margin(Margin::ZERO))
             .show(ctx, |ui| {
                 egui::TopBottomPanel::bottom("side_actions")
                     .frame(
                         egui::Frame::new()
-                            .fill(BG)
+                            .fill(pal().bg)
                             .inner_margin(Margin::symmetric(12, 6)),
                     )
                     .show_inside(ui, |ui| {
@@ -1929,7 +2452,7 @@ impl eframe::App for V2tApp {
                 egui::CentralPanel::default()
                     .frame(
                         egui::Frame::new()
-                            .fill(BG)
+                            .fill(pal().bg)
                             .inner_margin(Margin::symmetric(12, 8)),
                     )
                     .show_inside(ui, |ui| {
@@ -1953,7 +2476,7 @@ impl eframe::App for V2tApp {
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::new()
-                    .fill(BG)
+                    .fill(pal().bg)
                     .inner_margin(Margin::symmetric(12, 8)),
             )
             .show(ctx, |ui| {

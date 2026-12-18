@@ -39,6 +39,8 @@ pub enum Event {
         stage: Option<String>,
         detail: Option<String>,
         progress: Option<f32>,
+        done: Option<u64>,
+        total: Option<u64>,
     },
     UpdateDone {
         message: String,
@@ -81,6 +83,8 @@ pub fn spawn_update_install(
                 stage: Some("Скачивание обновления…".into()),
                 detail: None,
                 progress: Some(0.0),
+                done: None,
+                total: None,
             },
         );
         send(
@@ -107,6 +111,8 @@ pub fn spawn_update_install(
                     download::human_size(total)
                 )),
                 progress: Some(frac * 0.8),
+                done: Some(done),
+                total: Some(total),
             });
             ctx.request_repaint();
         };
@@ -133,10 +139,20 @@ pub fn spawn_update_install(
         send(
             &tx,
             &ctx,
+            Event::Log(format!(
+                "SHA-256 обновления V2T {} проверен.",
+                info.version
+            )),
+        );
+        send(
+            &tx,
+            &ctx,
             Event::UpdateProgress {
                 stage: Some("Установка обновления…".into()),
                 detail: None,
                 progress: Some(0.85),
+                done: None,
+                total: None,
             },
         );
         ctx.request_repaint();
@@ -155,6 +171,8 @@ pub fn spawn_update_install(
                         stage: Some("Готово".into()),
                         detail: None,
                         progress: Some(1.0),
+                        done: None,
+                        total: None,
                     },
                 );
                 send(&tx, &ctx, Event::UpdateDone { message, close });

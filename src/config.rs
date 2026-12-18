@@ -26,6 +26,8 @@ pub struct Config {
     pub last_input_dir: String,
     pub open_folder_after: bool,
     pub window_geometry: String,
+    /// Оформление: `dark`, `light` или `system`.
+    pub theme: String,
 }
 
 impl Default for Config {
@@ -49,6 +51,7 @@ impl Default for Config {
             last_input_dir: String::new(),
             open_folder_after: true,
             window_geometry: "1080x860".into(),
+            theme: "system".into(),
         }
     }
 }
@@ -88,6 +91,9 @@ impl Config {
         }
         if parsed.window_geometry.is_empty() {
             parsed.window_geometry = cfg.window_geometry.clone();
+        }
+        if !matches!(parsed.theme.as_str(), "dark" | "light" | "system") {
+            parsed.theme = cfg.theme.clone();
         }
         if !parsed.vad_threshold.is_finite() {
             parsed.vad_threshold = 0.5;

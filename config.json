@@ -19,5 +19,6 @@
   "output_dir": "",
   "last_input_dir": "",
   "open_folder_after": true,
-  "window_geometry": "1080x860"
+  "window_geometry": "1080x860",
+  "theme": "system"
 }
